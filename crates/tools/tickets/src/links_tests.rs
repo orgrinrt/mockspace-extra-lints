@@ -236,7 +236,7 @@ fn a_need_that_names_no_ticket_the_ticket_itself_or_a_cycle_is_refused() {
         &a,
         &before_a,
         s.links(&a, "", None, &[("needs", &["ghost"])]),
-        "`needs` names `ghost`, which is no ticket",
+        "field `needs` references `ticket::ghost`, which no row declares",
     );
     refused(
         &s,
@@ -410,7 +410,7 @@ fn a_kind_that_is_no_ticket_kind_is_refused_and_writes_nothing() {
         &id,
         &before,
         s.links(&id, "", None, &[("kind", &["nonsense"])]),
-        "which is no ticket kind",
+        "references `ticket_kind::",
     );
 }
 

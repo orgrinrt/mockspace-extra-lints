@@ -5,7 +5,8 @@
 
 //! Tracks: a ticket that carries `shows` is a line of work ending in a result, the tickets `part_of` it
 //! are its steps, and a step that needs a ticket outside the track which does not yet meet the edge waits
-//! on it. Asked of the registry and never written, so it cannot drift from it. No kind's id is read.
+//! on it, a gate holding the step back among them. Asked of the registry and never written, so it
+//! cannot drift from it. No kind's id is read.
 
 use std::collections::BTreeSet;
 
@@ -70,7 +71,8 @@ fn board_key(store: &Store, t: &Ticket) -> (i64, i64, String) {
 }
 
 fn waits_of(store: &Store, step: &Ticket, steps: &BTreeSet<&str>) -> Vec<Wait> {
-    step.many("needs")
+    store
+        .needs_of(&step.id)
         .iter()
         .filter(|n| !steps.contains(n.as_str()))
         .filter(|n| !store.state_of(n).is_some_and(|s| s.satisfies))
@@ -108,7 +110,8 @@ fn ordered<'a>(store: &'a Store, id: &str) -> Vec<&'a Ticket> {
         let at = left
             .iter()
             .position(|t| {
-                t.many("needs")
+                store
+                    .needs_of(&t.id)
                     .iter()
                     .all(|n| !members.contains(n.as_str()) || done.contains(n.as_str()))
             })
@@ -144,7 +147,10 @@ pub fn of(store: &Store) -> Vec<Track> {
                             state:  now.map_or_else(String::new, |m| m.to.clone()),
                             holder: now.map_or_else(String::new, |m| m.holder.clone()),
                             title:  s.one("title").to_string(),
-                            first:  s.many("needs").iter().all(|n| !ids.contains(n.as_str())),
+                            first:  store
+                                .needs_of(&s.id)
+                                .iter()
+                                .all(|n| !ids.contains(n.as_str())),
                             waits:  waits_of(store, s, &ids),
                         }
                     })

@@ -57,7 +57,7 @@ fn an_edge_naming_no_ticket_is_refused_for_needs_and_for_part_of() {
     for field in ["needs", "part_of"] {
         let err = refused(field, &[("a", &edge(field, "ghost"))], "a");
         assert!(
-            err.contains("`ghost`") && err.contains("no ticket"),
+            err.contains("`ticket::ghost`") && err.contains("which no row declares"),
             "{err}"
         );
     }
