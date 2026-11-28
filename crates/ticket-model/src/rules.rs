@@ -24,9 +24,13 @@ pub struct Finding {
     pub message: String,
 }
 
+/// The open tickets whose `needs` names `ticket`: what closing it unsatisfied would leave waiting on
+/// nothing. A gate's hold is not among them, since it is an edge only while the gate is open, and
+/// closing the gate ends it rather than leaving it unmet.
 fn open_dependents<'a>(store: &'a Store, ticket: &'a str) -> Vec<&'a Ticket> {
     store
         .dependents(ticket)
+        .filter(|d| d.many("needs").iter().any(|n| n == ticket))
         .filter(|d| store.state_of(&d.id).is_some_and(|s| !s.closed))
         .collect()
 }
@@ -95,7 +99,8 @@ pub fn entry(
     holder: &str,
 ) -> Result<(), String> {
     let Some(state) = store.states.get(to) else {
-        return Err(format!("`{to}` is no ticket state"));
+        // the callers ran the engine's check of the move first, which refuses a state that is no row
+        return Err(format!("`{to}` was let through with no state row"));
     };
     if !kind.states.iter().any(|s| s == to) {
         return Err(format!(
@@ -134,13 +139,18 @@ pub fn entry(
 /// A sentence naming the rule that refuses it.
 pub fn check_move(store: &Store, m: &Move) -> Result<(), String> {
     let (ticket, to, holder) = (m.ticket.as_str(), m.to.as_str(), m.holder.as_str());
-    let Some(t) = store.tickets.get(ticket) else {
-        return Err(format!("`{ticket}` is no ticket"));
-    };
-    let Some(kind) = store.kinds.get(t.one("kind")) else {
+    crate::schema::refuse(store, &[crate::schema::Written::moved(m)])?;
+    crate::schema::refuse_ticket(store, ticket)?;
+    // the engine's check above refused a ticket or a kind that is no row, so these find theirs
+    let (Some(t), Some(kind)) = (
+        store.tickets.get(ticket),
+        store
+            .tickets
+            .get(ticket)
+            .and_then(|t| store.kinds.get(t.one("kind"))),
+    ) else {
         return Err(format!(
-            "`{ticket}` has the kind `{}`, which is no ticket kind",
-            t.one("kind")
+            "`{ticket}` was let through with no ticket row or kind row"
         ));
     };
     // FIXME(ticket_model_states_the_order_a_ticket_s_moves_keep): no design states the order of a ticket's moves; that a move earlier
@@ -153,7 +163,7 @@ pub fn check_move(store: &Store, m: &Move) -> Result<(), String> {
             m.at, newest.at
         ));
     }
-    entry(store, kind, &t.fields, t.many("needs"), to, holder)?;
+    entry(store, kind, &t.fields, &store.needs_of(ticket), to, holder)?;
     gives(
         t,
         kind,
@@ -178,16 +188,15 @@ pub fn check_move(store: &Store, m: &Move) -> Result<(), String> {
     Ok(())
 }
 
-/// A cycle in the edges `field` names, as the ids round it, or nothing.
+/// A cycle in the edges `field` names, as the ids round it, or nothing. The `needs` edges are read
+/// with the gates holding each ticket back, so two gates each holding the other's kind go round.
 fn cycle(store: &Store, field: &str) -> Option<Vec<String>> {
-    let edges: BTreeMap<&str, Vec<&str>> = store
+    let edges: BTreeMap<&str, Vec<String>> = store
         .tickets
         .values()
         .map(|t| {
-            (
-                t.id.as_str(),
-                t.many(field).iter().map(String::as_str).collect(),
-            )
+            let to = if field == "needs" { store.needs_of(&t.id) } else { t.many(field).to_vec() };
+            (t.id.as_str(), to)
         })
         .collect();
     let mut done: BTreeSet<&str> = BTreeSet::new();
@@ -198,7 +207,7 @@ fn cycle(store: &Store, field: &str) -> Option<Vec<String>> {
         while let Some(&top) = path.last() {
             let i = next.last().copied().unwrap_or(0);
             let children = edges.get(top).map_or(&[][..], Vec::as_slice);
-            if let Some(&child) = children.get(i) {
+            if let Some(child) = children.get(i).map(String::as_str) {
                 if let Some(n) = next.last_mut() {
                     *n += 1;
                 }
@@ -278,12 +287,6 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
     };
     for t in store.tickets.values() {
         let row = format!("ticket::{}", t.id);
-        if !store.kinds.contains_key(t.one("kind")) {
-            say(
-                row.clone(),
-                format!("its kind `{}` is no ticket kind", t.one("kind")),
-            );
-        }
         // a branch two tickets hold is said once on each ticket after the first, naming the one before it
         if let Some(before) = store
             .with_branch(t.one("branch"))
@@ -294,19 +297,9 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
             say(row.clone(), branch_taken(t.one("branch"), &before.id));
         }
         for field in ["needs", "part_of"] {
-            for to in t.many(field) {
-                if !store.tickets.contains_key(to) {
-                    say(
-                        row.clone(),
-                        format!("`{field}` names `{to}`, which is no ticket"),
-                    );
-                } else if *to == t.id {
-                    say(row.clone(), format!("`{field}` names the ticket itself"));
-                }
+            if t.many(field).contains(&t.id) {
+                say(row.clone(), format!("`{field}` names the ticket itself"));
             }
-        }
-        if let Err(bad) = held_back_kinds(store, t.many("holds_back")) {
-            say(row.clone(), bad);
         }
         if let Err(bad) = crate::contracts::check_fields(&t.fields) {
             say(row.clone(), bad);
@@ -349,7 +342,7 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
                         say(row.clone(), unfilled);
                     }
                     if state.needs_met {
-                        let open = unmet(store, t.many("needs"));
+                        let open = unmet(store, &store.needs_of(&t.id));
                         if !open.is_empty() {
                             say(
                                 row.clone(),
@@ -375,31 +368,23 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
     }
     for m in &store.moves {
         let row = format!("ticket_move::{}", m.id);
-        if !store.tickets.contains_key(&m.ticket) {
-            say(
-                row.clone(),
-                format!("it moves `{}`, which is no ticket", m.ticket),
-            );
+        // a move naming no ticket or no state is the engine's finding, below
+        let judged = store.states.get(&m.to).and_then(|state| {
+            store.tickets.get(&m.ticket).and_then(|t| {
+                store
+                    .kinds
+                    .get(t.one("kind"))
+                    .map(|k| gives(t, k, state.satisfies, m))
+            })
+        });
+        if let Some(Err(e)) = judged {
+            say(row, e);
         }
-        match store.states.get(&m.to) {
-            None => {
-                say(
-                    row,
-                    format!("it moves to `{}`, which is no ticket state", m.to),
-                )
-            },
-            Some(state) => {
-                let judged = store.tickets.get(&m.ticket).and_then(|t| {
-                    store
-                        .kinds
-                        .get(t.one("kind"))
-                        .map(|k| gives(t, k, state.satisfies, m))
-                });
-                if let Some(Err(e)) = judged {
-                    say(row, e);
-                }
-            },
-        }
+    }
+    // every reference that points nowhere, a kind, a need, a parent, a held kind, a move's ticket or
+    // state, in the engine's own words
+    for f in crate::schema::check(store) {
+        say(f.row, f.message);
     }
     for field in ["needs", "part_of"] {
         if let Some(ring) = cycle(store, field) {
@@ -412,43 +397,26 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
     out
 }
 
-/// Whether the `needs` and the `part_of` a ticket holds in `store` may stand: each one a ticket,
-/// none the ticket itself, and no cycle among those of one field. The store is the one with the edit
-/// already applied.
+/// Whether the links a ticket holds in `store` may stand: every reference the engine checks names a
+/// row, `needs` and `part_of` do not name the ticket itself, and no cycle runs among those of one
+/// field, the gates read as needs. The store is the one with the edit already applied.
 ///
 /// # Errors
 ///
 /// A sentence naming the field and the rule that refuses it.
 pub fn check_links(store: &Store, ticket: &str) -> Result<(), String> {
+    crate::schema::refuse_ticket(store, ticket)?;
     let Some(t) = store.tickets.get(ticket) else {
-        return Err(format!("`{ticket}` is no ticket"));
+        return Err(format!("`{ticket}` was let through with no ticket row"));
     };
     for field in ["needs", "part_of"] {
-        for to in t.many(field) {
-            if to == ticket {
-                return Err(format!("`{field}` names the ticket itself"));
-            }
-            if !store.tickets.contains_key(to) {
-                return Err(format!("`{field}` names `{to}`, which is no ticket"));
-            }
+        if t.many(field).iter().any(|to| to == ticket) {
+            return Err(format!("`{field}` names the ticket itself"));
         }
         if let Some(ring) = cycle(store, field) {
             return Err(format!("`{field}` would go round: {}", ring.join(" -> ")));
         }
     }
     crate::choice::check(t.many(crate::choice::FIELD), t.many(crate::options::FIELD))?;
-    held_back_kinds(store, t.many("holds_back"))?;
     Ok(())
-}
-
-/// Whether every kind a gate's `holds_back` names is a ticket kind of `store`.
-///
-/// # Errors
-///
-/// A sentence naming the first that is none.
-pub fn held_back_kinds(store: &Store, kinds: &[String]) -> Result<(), String> {
-    match kinds.iter().find(|k| !store.kinds.contains_key(*k)) {
-        Some(k) => Err(format!("`holds_back` names `{k}`, which is no ticket kind")),
-        None => Ok(()),
-    }
 }

@@ -121,58 +121,19 @@ pub fn next(store: &Store, plan: &Plan, filter: &Filter, trunk: &impl Trunk) -> 
                 .states
                 .get(&r.state)
                 .is_some_and(|s| !s.closed && !s.needs_holder);
-            let blocked = store.tickets.get(&r.id).is_some_and(|t| {
-                t.many("needs")
-                    .iter()
-                    .any(|n| !store.state_of(n).is_some_and(|s| s.satisfies))
-            });
+            // a need is a `needs` edge or an open gate holding the ticket back, read alike
+            let blocked = store
+                .needs_of(&r.id)
+                .iter()
+                .any(|n| !store.state_of(n).is_some_and(|s| s.satisfies));
             free && !blocked
                 && r.holder.is_empty()
                 && superseded_by(store, &r.id).is_empty()
-                && held_back_by(store, &r.id).is_empty()
                 && landed(store, &r.id, trunk).is_none()
         })
         .collect();
     rows.sort_by(|a, b| b.unblocks.cmp(&a.unblocks));
     rows
-}
-
-/// The open gates holding `id` back.
-///
-/// Those are the open tickets other than `id` whose `holds_back` names the kind `id` is: while one
-/// stands, no ticket of that kind is taken next, apart from what the gate needs. A closed one holds
-/// nothing back, and a gate never holds back what it needs, directly or through a need of a need,
-/// since that is the work that closes it.
-pub fn held_back_by<'a>(store: &'a Store, id: &str) -> Vec<&'a str> {
-    let Some(kind) = store.tickets.get(id).map(|t| t.one("kind")) else {
-        return Vec::new();
-    };
-    store
-        .tickets
-        .values()
-        .filter(|g| g.id != id && g.many("holds_back").iter().any(|k| k == kind))
-        .filter(|g| !store.state_of(&g.id).is_some_and(|st| st.closed))
-        .filter(|g| !needs_reach(store, &g.id, id))
-        .map(|g| g.id.as_str())
-        .collect()
-}
-
-/// Whether `from`'s `needs`, followed through each need's own, reach `to`.
-fn needs_reach(store: &Store, from: &str, to: &str) -> bool {
-    let mut seen = BTreeSet::new();
-    let mut todo = vec![from];
-    while let Some(at) = todo.pop() {
-        let Some(t) = store.tickets.get(at) else { continue };
-        for n in t.many("needs") {
-            if n == to {
-                return true;
-            }
-            if seen.insert(n.as_str()) {
-                todo.push(n);
-            }
-        }
-    }
-    false
 }
 
 /// The open tickets among those `id` names in `superseded_by`: while one stands, the work of `id` is on

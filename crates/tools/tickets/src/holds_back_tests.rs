@@ -73,7 +73,7 @@ fn a_kind_no_registry_has_is_refused_in_holds_back() {
         ])])
         .unwrap_err();
     assert!(
-        err.contains("`holds_back`") && err.contains("`chore`"),
+        err.contains("`holds_back`") && err.contains("`ticket_kind::chore`"),
         "{err}"
     );
 }
@@ -90,7 +90,7 @@ fn a_move_writing_holds_back_is_refused_a_kind_no_registry_has() {
         .links(&gate, "", None, &[("holds_back", &["chore"])])
         .unwrap_err();
     assert!(
-        err.contains("`holds_back`") && err.contains("`chore`"),
+        err.contains("`holds_back`") && err.contains("`ticket_kind::chore`"),
         "{err}"
     );
     s.links(&gate, "", None, &[("holds_back", &["task"])])
@@ -99,7 +99,7 @@ fn a_move_writing_holds_back_is_refused_a_kind_no_registry_has() {
 
 #[test]
 fn a_gate_never_holds_back_the_tickets_it_needs_itself() {
-    // Mutation: `held_back_by` holds back every open ticket of the kind, the gate's own needs too,
+    // Mutation: `Store::holds` holds back every open ticket of the kind, the gate's own needs too,
     // so nothing that could close the gate is ever offered.
     let s = Scratch::new();
     let first = s
@@ -126,4 +126,23 @@ fn a_gate_never_holds_back_the_tickets_it_needs_itself() {
         !offered.contains(&other),
         "control: a task the gate does not need is held back: {offered:?}"
     );
+}
+
+#[test]
+fn a_gate_counts_the_tickets_it_holds_among_what_it_unblocks() {
+    // Mutation: `Store::dependents` reads the written `needs` only, so the board ranks a gate as
+    // unblocking nothing.
+    let s = Scratch::new();
+    let gate = s
+        .add_as("The upstream is ready", "job", Some("ready"), "", &[(
+            "holds_back",
+            &["task"],
+        )])
+        .unwrap();
+    s.add("A wall", &[]).unwrap();
+    s.add("A roof", &[]).unwrap();
+    let store = load(&s.root).unwrap();
+    let rows = view::list(&store, &planning::Plan::default(), &view::Filter::default());
+    let unblocks = |id: &str| rows.iter().find(|r| r.id == id).map(|r| r.unblocks);
+    assert_eq!(unblocks(&gate), Some(2), "{rows:?}");
 }

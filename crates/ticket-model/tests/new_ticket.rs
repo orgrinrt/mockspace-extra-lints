@@ -125,7 +125,7 @@ fn a_kind_the_registry_lacks_is_refused() {
     assert!(
         rules::new_ticket(&store(), &r)
             .unwrap_err()
-            .contains("`epic` is no ticket kind")
+            .contains("field `kind` references `ticket_kind::epic`")
     );
 }
 
@@ -164,7 +164,7 @@ fn needs_and_part_of_name_tickets_that_exist() {
     assert!(
         rules::new_ticket(&store(), &r)
             .unwrap_err()
-            .contains("`needs` names `nowhere`")
+            .contains("field `needs` references `ticket::nowhere`")
     );
     let r = with(request("y"), "part_of", &["taken"]);
     assert!(rules::new_ticket(&store(), &r).is_ok());

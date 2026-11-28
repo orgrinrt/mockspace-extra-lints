@@ -9,7 +9,11 @@
 
 mod common;
 
-use common::{closed, open, store};
+#[path = "common/closed.rs"]
+mod closed;
+
+use closed::closed;
+use common::{open, store};
 use mockspace_extra_ticket_model::contracts::shape;
 use mockspace_extra_ticket_model::rules::{self, NewRequest};
 use mockspace_extra_ticket_model::{Fields, Store};

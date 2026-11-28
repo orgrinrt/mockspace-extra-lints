@@ -113,7 +113,8 @@ pub fn left_open(store: &Store) -> Vec<Finding> {
             });
         } else if !is_closed
             && open_children.is_empty()
-            && t.many("needs")
+            && store
+                .needs_of(&t.id)
                 .iter()
                 .all(|n| closed(store, n) == Some(true))
         {

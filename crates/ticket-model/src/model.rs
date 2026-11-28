@@ -293,10 +293,13 @@ impl Store {
             .filter(move |t| !branch.is_empty() && t.one("branch") == branch)
     }
 
-    /// The tickets that name `ticket` in `needs`: what it blocks, asked and not written.
+    /// The tickets that need `ticket`, by their `needs` or as a gate holding them back: what it blocks,
+    /// asked and not written.
     pub fn dependents<'a>(&'a self, ticket: &'a str) -> impl Iterator<Item = &'a Ticket> + 'a {
-        self.tickets
-            .values()
-            .filter(move |t| t.many("needs").iter().any(|n| n == ticket))
+        let gate = self.tickets.get(ticket);
+        self.tickets.values().filter(move |t| {
+            t.many("needs").iter().any(|n| n == ticket)
+                || gate.is_some_and(|g| self.holds(g, &t.id, t.one("kind")))
+        })
     }
 }
