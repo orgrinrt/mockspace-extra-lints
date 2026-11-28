@@ -437,6 +437,7 @@ pub fn check_links(store: &Store, ticket: &str) -> Result<(), String> {
         }
     }
     crate::choice::check(t.many(crate::choice::FIELD), t.many(crate::options::FIELD))?;
+    held_back_kinds(store, t.many("holds_back"))?;
     Ok(())
 }
 
