@@ -108,8 +108,10 @@ pub fn list(store: &Store, plan: &Plan, filter: &Filter) -> Vec<Row> {
     rows.into_iter().map(|r| r.3).collect()
 }
 
-/// What to take next: the open tickets nobody holds and nothing blocks or holds back, the one
-/// that unblocks the most open work first, then the one added earliest. A job whose branch has
+/// What to take next.
+///
+/// The open tickets nobody holds and nothing blocks or holds back, the one that unblocks the
+/// most open work first, then the one added earliest. A job whose branch has
 /// landed on `trunk` is not free: its work is done and its ticket missed the move.
 pub fn next(store: &Store, plan: &Plan, filter: &Filter, trunk: &impl Trunk) -> Vec<Row> {
     let mut rows: Vec<Row> = list(store, plan, filter)
@@ -135,10 +137,12 @@ pub fn next(store: &Store, plan: &Plan, filter: &Filter, trunk: &impl Trunk) -> 
     rows
 }
 
-/// The open tickets other than `id` whose `holds_back` names the kind `id` is: while one stands, no
-/// ticket of that kind is taken next, whatever its own needs. A closed one holds nothing back, and
-/// a gate never holds back what it needs, directly or through a need of a need, since that is the
-/// work that closes it.
+/// The open gates holding `id` back.
+///
+/// Those are the open tickets other than `id` whose `holds_back` names the kind `id` is: while one
+/// stands, no ticket of that kind is taken next, apart from what the gate needs. A closed one holds
+/// nothing back, and a gate never holds back what it needs, directly or through a need of a need,
+/// since that is the work that closes it.
 pub fn held_back_by<'a>(store: &'a Store, id: &str) -> Vec<&'a str> {
     let Some(kind) = store.tickets.get(id).map(|t| t.one("kind")) else {
         return Vec::new();
