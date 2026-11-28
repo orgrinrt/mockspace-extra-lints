@@ -108,9 +108,11 @@ pub fn list(store: &Store, plan: &Plan, filter: &Filter) -> Vec<Row> {
     rows.into_iter().map(|r| r.3).collect()
 }
 
-/// What to take next: the open tickets nobody holds and nothing blocks, the one that unblocks the
-/// most open work first, then the one added earliest. A job whose branch has landed on `trunk` is not
-/// free: its work is done and its ticket missed the move.
+/// What to take next.
+///
+/// The open tickets nobody holds and nothing blocks or holds back, the one that unblocks the
+/// most open work first, then the one added earliest. A job whose branch has
+/// landed on `trunk` is not free: its work is done and its ticket missed the move.
 pub fn next(store: &Store, plan: &Plan, filter: &Filter, trunk: &impl Trunk) -> Vec<Row> {
     let mut rows: Vec<Row> = list(store, plan, filter)
         .into_iter()
@@ -119,11 +121,11 @@ pub fn next(store: &Store, plan: &Plan, filter: &Filter, trunk: &impl Trunk) -> 
                 .states
                 .get(&r.state)
                 .is_some_and(|s| !s.closed && !s.needs_holder);
-            let blocked = store.tickets.get(&r.id).is_some_and(|t| {
-                t.many("needs")
-                    .iter()
-                    .any(|n| !store.state_of(n).is_some_and(|s| s.satisfies))
-            });
+            // a need is a `needs` edge or an open gate holding the ticket back, read alike
+            let blocked = store
+                .needs_of(&r.id)
+                .iter()
+                .any(|n| !store.state_of(n).is_some_and(|s| s.satisfies));
             free && !blocked
                 && r.holder.is_empty()
                 && superseded_by(store, &r.id).is_empty()

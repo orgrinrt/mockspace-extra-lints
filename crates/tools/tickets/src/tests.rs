@@ -101,12 +101,12 @@ fn a_state_that_is_no_state_and_a_kind_that_is_no_kind_are_refused() {
     assert!(
         s.mv(&id, "frozen", None, T1)
             .unwrap_err()
-            .contains("`frozen` is no ticket state")
+            .contains("field `to` references `ticket_state::frozen`")
     );
     assert!(
         s.add_as("Other", "epic", None, "", &[])
             .unwrap_err()
-            .contains("`epic` is no ticket kind")
+            .contains("field `kind` references `ticket_kind::epic`")
     );
 }
 
@@ -182,11 +182,14 @@ fn a_move_names_a_ticket_that_exists_and_an_add_names_needs_that_exist() {
     );
     let err = s.add("Lonely", &[("needs", &["ghost"])]).unwrap_err();
     assert!(
-        err.contains("`needs` names `ghost`, which is no ticket"),
+        err.contains("field `needs` references `ticket::ghost`, which no row declares"),
         "{err}"
     );
     let err = s.add("Orphan", &[("part_of", &["ghost"])]).unwrap_err();
-    assert!(err.contains("`part_of` names `ghost`"), "{err}");
+    assert!(
+        err.contains("field `part_of` references `ticket::ghost`"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -254,11 +257,12 @@ fn a_cycle_a_dangling_edge_and_a_state_out_of_kind_are_found_in_written_rows() {
     );
     assert!(
         said.iter()
-            .any(|m| m.contains("`needs` names `ghost`, which is no ticket")),
+            .any(|m| m.contains("field `needs` references `ticket::ghost`, which no row declares")),
         "{said:?}"
     );
     assert!(
-        said.iter().any(|m| m.contains("which is no ticket state")),
+        said.iter()
+            .any(|m| m.contains("references `ticket_state::frozen`, which no row declares")),
         "{said:?}"
     );
     let _ = b;

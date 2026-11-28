@@ -10,6 +10,7 @@ use mockspace_registry::is_valid_slug;
 
 use super::{branch_holder, branch_taken, entry};
 use crate::model::{Fields, Move, Store, parse_rank};
+use crate::schema::Written;
 
 /// The longest id made from a title; a longer title is cut at a word.
 const MAX_ID: usize = 60;
@@ -62,13 +63,6 @@ pub struct NewTicket {
     pub first:  Move,
 }
 
-fn missing(store: &Store, ids: &[String], what: &str) -> Result<(), String> {
-    match ids.iter().find(|i| !store.tickets.contains_key(*i)) {
-        Some(i) => Err(format!("`{what}` names `{i}`, which is no ticket")),
-        None => Ok(()),
-    }
-}
-
 /// The ticket a request makes, or the sentence that refuses it: the id is a slug no ticket holds, the kind
 /// exists, a rank or a priority is a whole number, `needs` and `part_of` name tickets that exist, the
 /// branch is no other ticket's, and `entry` accepts the first state. Nothing is written.
@@ -91,11 +85,6 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
             "`{id}` is a ticket already; name another with `--id`"
         ));
     }
-    let kind = store
-        .kinds
-        .get(&r.kind)
-        .ok_or_else(|| format!("`{}` is no ticket kind", r.kind))?;
-    let to = r.state.clone().unwrap_or_else(|| kind.initial.clone());
     let mut fields = r.fields.clone();
     fields.insert("title".to_string(), vec![r.title.clone()]);
     fields.insert("kind".to_string(), vec![r.kind.clone()]);
@@ -108,10 +97,28 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
             fields.insert(key.to_string(), vec![n.to_string()]);
         }
     }
-    let needs = fields.get("needs").cloned().unwrap_or_default();
-    let part_of = fields.get("part_of").cloned().unwrap_or_default();
-    missing(store, &needs, "needs")?;
-    missing(store, &part_of, "part_of")?;
+    // the kind, the needs, the parent and the held kinds name rows, by the engine's check
+    crate::schema::refuse(store, &[Written::ticket(&id, &fields)])?;
+    let Some(kind) = store.kinds.get(&r.kind) else {
+        return Err(format!("`{}` was let through with no kind row", r.kind));
+    };
+    let to = r.state.clone().unwrap_or_else(|| kind.initial.clone());
+    let first = Move {
+        id: r.move_id.clone(),
+        ticket: id.clone(),
+        to,
+        by: r.by.clone(),
+        at: r.at.clone(),
+        holder: r.holder.clone(),
+        why: r.why.clone(),
+        answer: String::new(),
+        picks: Vec::new(),
+    };
+    // the first move's state names a row, by the same check, with the ticket it moves beside it
+    crate::schema::refuse(store, &[
+        Written::ticket(&id, &fields),
+        Written::moved(&first),
+    ])?;
     crate::contracts::check_fields(&fields)?;
     crate::choice::check(
         fields.get(crate::choice::FIELD).map_or(&[], Vec::as_slice),
@@ -128,18 +135,14 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
     {
         return Err(branch_taken(&fields["branch"][0], &other.id));
     }
-    entry(store, kind, &fields, &needs, &to, &r.holder)?;
-    let first = Move {
-        id: r.move_id.clone(),
-        ticket: id.clone(),
-        to,
-        by: r.by.clone(),
-        at: r.at.clone(),
-        holder: r.holder.clone(),
-        why: r.why.clone(),
-        answer: String::new(),
-        picks: Vec::new(),
-    };
+    // a new ticket needs what it names and the open gates that hold its kind back
+    let mut needs = fields.get("needs").cloned().unwrap_or_default();
+    for g in store.gates_for(&id, &r.kind) {
+        if !needs.iter().any(|n| n == g) {
+            needs.push(g.to_string());
+        }
+    }
+    entry(store, kind, &fields, &needs, &first.to, &r.holder)?;
     Ok(NewTicket {
         id,
         fields,

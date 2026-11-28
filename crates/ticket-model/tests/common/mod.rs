@@ -40,14 +40,6 @@ pub fn open<'a>(id: &'a str, lines: &'a str) -> Row<'a> {
     }
 }
 
-pub fn closed<'a>(id: &'a str, lines: &'a str) -> Row<'a> {
-    Row {
-        id,
-        lines,
-        closed: true,
-    }
-}
-
 fn text(r: &Row<'_>) -> String {
     let to = if r.closed { "done" } else { "backlog" };
     format!(

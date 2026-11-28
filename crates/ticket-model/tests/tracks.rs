@@ -9,7 +9,11 @@
 
 mod common;
 
-use common::{closed, open, store};
+#[path = "common/closed.rs"]
+mod closed;
+
+use closed::closed;
+use common::{open, store};
 use mockspace_extra_ticket_model::tracks;
 
 fn step_ids(t: &tracks::Track) -> Vec<&str> {

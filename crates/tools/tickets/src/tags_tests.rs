@@ -149,7 +149,7 @@ fn a_part_of_that_a_rule_refuses_is_refused_and_the_file_is_as_it_was() {
 
     let err = moved(&s, &[&part, "--part-of", "ghost"]).unwrap_err();
     assert!(
-        err.contains("`part_of` names `ghost`, which is no ticket"),
+        err.contains("field `part_of` references `ticket::ghost`, which no row declares"),
         "{err}"
     );
     let err = moved(&s, &[&part, "--part-of", &part]).unwrap_err();

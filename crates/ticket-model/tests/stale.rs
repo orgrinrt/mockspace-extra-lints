@@ -8,7 +8,11 @@
 
 mod common;
 
-use common::{closed, open, store};
+#[path = "common/closed.rs"]
+mod closed;
+
+use closed::closed;
+use common::{open, store};
 use mockspace_extra_ticket_model::{Tree, stale};
 
 /// A tree that once held the names it is given, each deleted by a commit, and holds nothing else of them.
