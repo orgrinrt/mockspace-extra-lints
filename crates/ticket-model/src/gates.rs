@@ -14,9 +14,10 @@ use crate::model::{Store, Ticket};
 impl Store {
     /// The open gates that hold back a ticket `id` of the kind `kind`, in id order.
     ///
-    /// A gate is an open ticket other than `id` whose `holds_back` names `kind`. It never holds back what
-    /// it needs, directly or through a need of a need, since that is the work that closes it. `kind` is
-    /// given apart from the id so that a ticket not yet added is asked the same as one that is.
+    /// A gate is an open ticket other than `id` whose `holds_back` names `kind`. It holds back what has
+    /// not started: a ticket in a state that needs its needs met or closes it is spared. It never holds
+    /// back what it needs, directly or through a need of a need, since that is the work that closes it.
+    /// `kind` is given apart from the id so that a ticket not yet added is asked the same as one that is.
     pub fn gates_for<'a>(&'a self, id: &str, kind: &str) -> Vec<&'a str> {
         self.tickets
             .values()
@@ -31,7 +32,15 @@ impl Store {
         gate.id != id
             && gate.many("holds_back").iter().any(|k| k == kind)
             && !self.state_of(&gate.id).is_some_and(|st| st.closed)
+            && !self.started(id)
             && !self.written_needs_reach(&gate.id, id)
+    }
+
+    /// Whether the ticket `id` stands in a state that needs its needs met or closes it: work begun or
+    /// ended, which a gate no longer holds back. A ticket not yet added has begun nothing.
+    fn started(&self, id: &str) -> bool {
+        self.state_of(id)
+            .is_some_and(|st| st.closed || st.needs_met)
     }
 
     /// The open gates holding the ticket `id` back.

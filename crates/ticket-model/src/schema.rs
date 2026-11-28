@@ -93,36 +93,40 @@ impl Written {
     }
 }
 
-fn row(namespace: &str, id: &str, source: &str, fields: &Fields) -> (String, RegistryRow) {
+/// A row of the engine's registry. Its `source` is its own qualified name: the engine names the source
+/// of every finding, so a finding is put back on its row by that field and never by reading its
+/// sentence.
+fn row(namespace: &str, id: &str, fields: &Fields) -> (String, RegistryRow) {
+    let qualified = format!("{namespace}::{id}");
     let row = RegistryRow {
         slug:      id.to_string(),
         namespace: namespace.to_string(),
-        source:    PathBuf::from(source),
+        source:    PathBuf::from(&qualified),
         fields:    fields
             .iter()
             .map(|(k, v)| (k.clone(), v.join(", ")))
             .collect(),
     };
-    (row.qualified(), row)
+    (qualified, row)
 }
 
 /// The engine's registry of the store's rows, with `written` laid over them.
 fn registry(store: &Store, written: &[Written]) -> Registry {
     let mut rows: BTreeMap<String, RegistryRow> = BTreeMap::new();
     for s in store.states.values() {
-        rows.extend([row("ticket_state", &s.id, "", &s.fields)]);
+        rows.extend([row("ticket_state", &s.id, &s.fields)]);
     }
     for k in store.kinds.values() {
-        rows.extend([row("ticket_kind", &k.id, "", &k.fields)]);
+        rows.extend([row("ticket_kind", &k.id, &k.fields)]);
     }
     for t in store.tickets.values() {
-        rows.extend([row("ticket", &t.id, &t.file, &t.fields)]);
+        rows.extend([row("ticket", &t.id, &t.fields)]);
     }
     for m in &store.moves {
-        rows.extend([row("ticket_move", &m.id, "", &Written::moved(m).fields)]);
+        rows.extend([row("ticket_move", &m.id, &Written::moved(m).fields)]);
     }
     for w in written {
-        rows.extend([row(w.namespace, &w.id, "", &w.fields)]);
+        rows.extend([row(w.namespace, &w.id, &w.fields)]);
     }
     let mut by_namespace: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (q, r) in &rows {
@@ -138,7 +142,8 @@ fn registry(store: &Store, written: &[Written]) -> Registry {
     }
 }
 
-/// Every reference among the rows the engine finds pointing nowhere, each as a `Finding` on its row.
+/// Every reference among the rows the engine finds pointing nowhere, each as a `Finding` on the row
+/// its `source` names, the engine's sentence without the row it starts with.
 fn findings(store: &Store, written: &[Written]) -> Vec<Finding> {
     let declared = match declarations() {
         Ok(d) => d,
@@ -152,19 +157,17 @@ fn findings(store: &Store, written: &[Written]) -> Vec<Finding> {
     validate_row_references(&registry(store, written), &declared)
         .into_iter()
         .map(|f| {
-            match f.message.split_once(": ") {
-                Some((row, message)) => {
-                    Finding {
-                        row:     row.to_string(),
-                        message: message.to_string(),
-                    }
-                },
-                None => {
-                    Finding {
-                        row:     "registry".to_string(),
-                        message: f.message,
-                    }
-                },
+            let row = f
+                .source
+                .as_ref()
+                .map_or_else(|| "registry".to_string(), |s| s.display().to_string());
+            let message = f
+                .message
+                .strip_prefix(&format!("{row}: "))
+                .map_or_else(|| f.message.clone(), str::to_string);
+            Finding {
+                row,
+                message,
             }
         })
         .collect()
