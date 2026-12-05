@@ -25,7 +25,7 @@ description = "The words somebody would search for to find this subject, especia
 name = "answers"
 type = "string[]"
 required = false
-description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the workspace's `.data/the maintainer-responses/` holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
+description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the project's store of the maintainer's responses holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
 
 
 [[registry.namespace]]
@@ -117,7 +117,7 @@ description = "Every row this row relates to, written as `namespace::slug` of an
 name = "answers"
 type = "string[]"
 required = false
-description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the workspace's `.data/the maintainer-responses/` holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
+description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the project's store of the maintainer's responses holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
 
 
 [[registry.namespace]]
@@ -129,7 +129,7 @@ description = "Something the maintainer left for the work that is not a ratified
 name = "text"
 type = "string"
 required = true
-description = "The maintainer's words, verbatim, copied field for field from the capture in the workspace's `.data/the maintainer-responses/`. Never reworded, shortened or corrected."
+description = "The maintainer's words, verbatim, copied field for field from the capture in the project's store of the maintainer's responses. Never reworded, shortened or corrected."
 
 [[registry.namespace.field]]
 name = "at"
@@ -177,7 +177,7 @@ description = "The rows, rounds and briefs that act on it, written out as free t
 name = "answers"
 type = "string[]"
 required = false
-description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the workspace's `.data/the maintainer-responses/` holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
+description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the project's store of the maintainer's responses holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
 
 
 [[registry.namespace]]
@@ -273,13 +273,13 @@ description = "Move fields of which a move to a state that satisfies carries at 
 name = "view"
 type = "string"
 required = false
-description = "The view a ticket of this kind is opened in, by the name the console's frame knows it: `question` for one put to somebody, `form` for its fields. A kind naming none, or a view the frame does not have, is opened in `form`."
+description = "The view a ticket of this kind is opened in, by the name the page that shows the board knows it: `question` for one put to somebody, `form` for its fields. A kind naming none, or a view the frame does not have, is opened in `form`."
 
 
 [[registry.namespace]]
 key = "ticket"
 title = "Tickets"
-description = "A unit of planned work: a task, a todo, a job a helper runs, a backlog item. Its state and its holder are its newest `ticket_move`, never fields of this row."
+description = "A unit of planned work: a task, a todo, a job somebody is given to do, a backlog item. Its state and its holder are its newest `ticket_move`, never fields of this row."
 console_direct = true
 
 [[registry.namespace.field]]
@@ -352,13 +352,13 @@ description = "The branch the work is done on."
 name = "set"
 type = "string"
 required = false
-description = "The name a helper's set of jobs shares on its one branch. Two tickets hold one branch only when both hold the same set."
+description = "The name a set of jobs given to one party shares on its one branch. Two tickets hold one branch only when both hold the same set."
 
 [[registry.namespace.field]]
 name = "choice"
 type = "string"
 required = false
-description = "Whether a question takes one pick or several: `one` or `many`, absent read as `one`. A ticket that says it holds `options` to choose among. A move that closes a question with two or more picks is refused unless this says `many`. The console renders `one` as a single pick and `many` as checkboxes."
+description = "Whether a question takes one pick or several: `one` or `many`, absent read as `one`. A ticket that says it holds `options` to choose among. A move that closes a question with two or more picks is refused unless this says `many`. A page that shows the question renders `one` as a single pick and `many` as checkboxes."
 
 [[registry.namespace.field]]
 name = "priority"
@@ -382,7 +382,7 @@ description = "The cloud session running it, where there is one."
 name = "preview"
 type = "string[]"
 required = false
-description = "Pages deployed somewhere that the ticket depends on, a question about a prototype or a preview above all, each an http or https address. The console opens each in a sheet over the question, in a frame, under a link that opens it in a tab."
+description = "Pages deployed somewhere that the ticket depends on, a question about a prototype or a preview above all, each an http or https address. A page that shows the question opens each in a sheet over it, in a frame, under a link that opens it in a tab."
 
 [[registry.namespace.field]]
 name = "rank"
@@ -394,7 +394,7 @@ description = "Where the ticket sits within its column, smaller first. A guess t
 name = "answers"
 type = "string[]"
 required = false
-description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the workspace's `.data/the maintainer-responses/` holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
+description = "What the maintainer answered about this row, one entry each as `<at>: <capture path>`, the time they answered and the capture in the project's store of the maintainer's responses holding their words verbatim. An array, so several can collect over time; an answer attaches to the row it answers and is never written into the row's other fields."
 
 [[registry.namespace.field]]
 name = "shows"
@@ -449,7 +449,7 @@ description = "When the move was made, UTC, as `YYYY-MM-DDTHH:MM:SSZ`. The time 
 name = "holder"
 type = "string"
 required = false
-description = "Who holds the ticket from this move, as a channel name: the maintainer, a helper, the coordinator, or a sub agent as `<parent>.<role>`. Absent when nobody does."
+description = "Who holds the ticket from this move, as a channel name: the maintainer, whoever does a job, whoever runs the work, or a part of either as `<parent>.<role>`. Absent when nobody does."
 
 [[registry.namespace.field]]
 name = "why"

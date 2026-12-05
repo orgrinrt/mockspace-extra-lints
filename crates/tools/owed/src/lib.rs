@@ -5,7 +5,7 @@
 
 //! `mock owed [--dry] [--only <patterns>] [--no-fetch]`: a task held by the project's `holder` for every
 //! placeholder marker that cites none, and for every candidate file waiting to be ratified. It files
-//! no question: an agent evaluates the task against the code and the canon, and puts a question to the
+//! no question: somebody evaluates the task against the code and the canon, and puts a question to the
 //! maintainer only with a subject and real options.
 //!
 //! What owes work is written down where it is, as a marker in the code or a candidate file in the
@@ -43,7 +43,7 @@ pub struct Owed {
 const KEYS: &[ConfigKey] = &[
     ConfigKey {
         name:        plan::HOLDER,
-        description: "who holds the tasks `owed` files, such as the channel of the coordinator whose agents evaluate them; nobody when unset",
+        description: "who holds the tasks `owed` files, such as the channel of whoever runs the work and evaluates them; nobody when unset",
     },
     CONTENT_DIRS_KEY,
     ConfigKey {

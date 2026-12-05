@@ -180,8 +180,8 @@ fn held(store: &Store, ticket: &str) -> bool {
 /// The sha a ticket's branch landed at, or nothing where it has not.
 ///
 /// A branch landed when its tip is the second parent of a merge on the trunk, which is what a local
-/// landing makes. Where nobody holds the ticket, a tip the trunk reaches counts as well: no helper
-/// is working on it, so the work the branch carried is on the trunk. A held ticket whose tip the
+/// landing makes. Where nobody holds the ticket, a tip the trunk reaches counts as well: it is
+/// not being worked on, so the work the branch carried is on the trunk. A held ticket whose tip the
 /// trunk reaches without a merge is a branch cut from the trunk and not yet committed to.
 pub fn landed(store: &Store, ticket: &str, trunk: &impl Trunk) -> Option<String> {
     let t = store.tickets.get(ticket)?;

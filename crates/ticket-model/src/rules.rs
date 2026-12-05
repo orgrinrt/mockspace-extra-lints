@@ -255,8 +255,8 @@ pub fn branch_taken(branch: &str, holder: &str) -> String {
     format!("`branch` names `{branch}`, which ticket `{holder}` holds already")
 }
 
-/// Whether two tickets are of one set: both hold the same non-empty `set`, the name a helper's set of
-/// jobs shares on its one branch.
+/// Whether two tickets are of one set: both hold the same non-empty `set`, the name a set of jobs
+/// given to one party shares on its one branch.
 pub fn same_set(a: &Ticket, b: &Ticket) -> bool {
     !a.one("set").is_empty() && a.one("set") == b.one("set")
 }

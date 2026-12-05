@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! Adding a ticket is judged here once, for the tickets tool that writes the file and for the console
+//! Adding a ticket is judged here once, for the tickets tool that writes the file and for a page
 //! that stages the rows: a request is refused by the rules, and a request they accept gives the ticket's
 //! fields and its first move.
 
