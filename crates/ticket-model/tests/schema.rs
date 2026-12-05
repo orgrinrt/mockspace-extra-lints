@@ -21,8 +21,7 @@ fn the_pack_s_declarations_give_every_typed_reference_of_the_four_namespaces() {
     let declared = schema::declarations().expect("the pack's declarations read");
     let fields = |key: &str| -> Vec<String> {
         let mut f: Vec<String> = declared
-            .iter()
-            .find(|ns| ns.key == key)
+            .get(key)
             .unwrap_or_else(|| panic!("`{key}` is declared"))
             .fields
             .iter()
@@ -41,7 +40,15 @@ fn the_pack_s_declarations_give_every_typed_reference_of_the_four_namespaces() {
     assert_eq!(fields("ticket_kind"), ["initial", "states"]);
     assert_eq!(fields("ticket_move"), ["ticket", "to"]);
     assert_eq!(fields("ticket_state"), Vec::<String>::new());
-    assert_eq!(declared.len(), 4, "no namespace beyond the four");
+    let shipped: Vec<&str> = declared.bare_roots().collect();
+    assert_eq!(
+        declared
+            .iter()
+            .filter(|k| !shipped.contains(&k.name.as_str()))
+            .count(),
+        4,
+        "no namespace beyond the four"
+    );
 }
 
 #[test]
@@ -85,5 +92,30 @@ fn the_check_names_a_kind_whose_initial_state_is_no_row() {
                     .contains("field `initial` references `ticket_state::todo`")
         }),
         "{found:?}"
+    );
+}
+
+#[test]
+fn the_check_names_a_reference_no_id_can_be_by_the_type_of_its_field() {
+    // Mutation: the rows are not gathered through the typed registry, so a value that is no id is
+    // named as a malformed reference in a sentence of its own, or not at all.
+    let s = store(&[
+        open("a", "needs = [\"Not An Id\"]"),
+        open("b", ""),
+        open("c", "needs = [\"b\"]"),
+    ]);
+    let found = rules::check_store(&s);
+    assert!(
+        found.iter().any(|f| {
+            f.row == "ticket::a"
+                && f.message.contains("\"Not An Id\"")
+                && f.message
+                    .contains("`ticket[]` field `needs`, which is no value of that type")
+        }),
+        "{found:?}"
+    );
+    assert!(
+        !found.iter().any(|f| f.row == "ticket::c"),
+        "control: a ticket whose reference is an id of a row: {found:?}"
     );
 }

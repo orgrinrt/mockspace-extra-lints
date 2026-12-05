@@ -8,5 +8,5 @@ publish.workspace = true
 
 [dependencies]
 toml.workspace = true
-# the check of a lone name, which an id is
+# the typed registry, which checks the references of the rows, and the check of a lone name
 mockspace-registry.workspace = true

@@ -106,7 +106,10 @@ pub fn pack_for(root: Option<&Path>) -> LintPack {
 pub fn run(pack: &LintPack, root: &Path, name: &str, args: &[&str]) -> ToolReport {
     let cfg = config(root);
     let registry = mockspace::registry::load_registry_for(&cfg).expect("the registry loads");
-    let view = mockspace::registry::build_view(&registry, &cfg.registry_namespaces);
+    let view = mockspace::registry::build_view(
+        &mockspace::registry::TextView::of(&registry),
+        &cfg.registry_kinds,
+    );
     let tool = pack
         .tools
         .iter()

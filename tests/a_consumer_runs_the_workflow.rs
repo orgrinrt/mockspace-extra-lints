@@ -158,7 +158,8 @@ fn a_consumer_adds_moves_and_lists_a_ticket_and_asks_its_canon() {
     let _ = fs::remove_dir_all(&root);
 }
 
-/// Two subjects with a tenet each, so `tackle` has something to rank and every subject is named.
+/// Two subjects with a tenet each, so `tackle` has something to rank and every subject is named. Each
+/// tenet carries every field its kind requires, since the registry holds back a row that lacks one.
 fn two_subjects(root: &Path) {
     write(
         root,
@@ -166,8 +167,10 @@ fn two_subjects(root: &Path) {
         "[[subject]]\nid = \"ground\"\nwhat = \"The ground and what lies on it.\"\n\n\
          [[subject]]\nid = \"tooling\"\nwhat = \"How the project is built.\"\n\n\
          [[tenet]]\nid = \"rain_wets_the_ground\"\nwhat = \"Rain wets the ground it falls on.\"\n\
+         provenance = [\"mock/registry/tenet/ground.toml\"]\n\
          subject = \"ground\"\nstanding = \"ratified\"\n\n\
          [[tenet]]\nid = \"a_build_is_one_command\"\nwhat = \"A build is one command.\"\n\
+         provenance = [\"mock/registry/tenet/ground.toml\"]\n\
          subject = \"tooling\"\nstanding = \"ratified\"\n",
     );
 }
