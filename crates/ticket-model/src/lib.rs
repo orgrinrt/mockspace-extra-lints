@@ -10,6 +10,8 @@
 
 pub mod choice;
 pub mod contracts;
+pub(crate) mod closed;
+pub(crate) mod expressions;
 pub mod gates;
 pub mod gives;
 pub mod heirs;

@@ -45,3 +45,31 @@ fn a_listing_says_a_withheld_ticket_before_the_answer_and_a_scripted_verb_refuse
     let (notice, _) = ask(&clean, &["list"]);
     assert!(!notice.contains("withheld"), "{notice}");
 }
+
+#[test]
+fn a_row_with_no_row_kept_for_it_is_said_before_the_answer_of_a_listing() {
+    // Mutation: a refusal of a row the registry gives no id to name it by is kept among the findings
+    // alone, so the listing says nothing of it and the row reads as never written.
+    for (n, (_, said)) in tickets_unkept().iter().enumerate() {
+        let s = Scratch::new();
+        s.add("One", &[]).unwrap();
+        s.leave_unkept(n);
+        let (notice, list) = ask(&s, &["list"]);
+        assert!(
+            notice.contains("is withheld by the registry: ") && notice.contains(said),
+            "{n}: {notice}"
+        );
+        assert_eq!(list.output, "one backlog - One\n");
+        // the scripted verbs refuse on it as they do on a withheld ticket
+        let (_, branch) = ask(&s, &["branch", "work/x", "--tree"]);
+        assert!(
+            matches!(branch.outcome, Outcome::Inconclusive { .. }),
+            "{n}: {:?}",
+            branch.outcome
+        );
+    }
+}
+
+fn tickets_unkept() -> [(&'static str, &'static str); 3] {
+    crate::testkit::UNKEPT
+}

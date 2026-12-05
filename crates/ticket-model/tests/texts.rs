@@ -135,6 +135,14 @@ fn an_id_held_twice_and_a_row_with_no_id_are_withheld_by_the_registry_and_a_text
         "{:?}",
         rules::check_store(&none)
     );
+    assert!(
+        none.withheld_lines().iter().any(|l| {
+            l.starts_with("`ticket_move at c.toml:1` is withheld by the registry: ")
+                && l.contains("has no `id`")
+        }),
+        "a row with no id is said as withheld beside every answer: {:?}",
+        none.withheld_lines()
+    );
     let broken = store(&[("d.toml", "[[ticket]\n")]).unwrap_err();
     assert!(broken.starts_with("d.toml:"), "{broken}");
 }

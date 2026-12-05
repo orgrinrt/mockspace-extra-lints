@@ -6,7 +6,7 @@
 //! The rows of the four ticket namespaces, read by the registry from the texts of its files.
 //!
 //! Read from the files' texts, because a maker has to see what it wrote a moment ago, the lint has
-//! to see the same rows the maker refused by, and the console has the texts it fetched and no disk.
+//! to see the same rows the maker refused by, and a page that shows the board has the texts it fetched and no disk.
 //! The registry is the one reader of a row, so none of them can disagree about what a ticket is.
 
 use std::collections::BTreeMap;
@@ -154,6 +154,15 @@ fn text(f: &Fields, name: &str) -> String {
     first(f, name).to_string()
 }
 
+/// The place of a state's column as the whole number the registry typed it as, or why it is none:
+/// no default stands in for a value that does not read.
+fn column_of(f: &Fields) -> Result<i64, String> {
+    let written = first(f, "column");
+    written
+        .parse()
+        .map_err(|_| format!("holds `{written}` in its `column`, which is read as a whole number"))
+}
+
 impl Store {
     /// Reads every ticket row of `files`, each a file's path and its text, wherever in the registry it
     /// sits: the files are gathered through the registry's carrier of table files against the pack's
@@ -178,19 +187,33 @@ impl Store {
             .collect();
         let mut store = Store::default();
         let mut moves: Vec<(usize, u32, Move)> = Vec::new();
+        let mut unread: Vec<Finding> = Vec::new();
         for row in read.rows {
             let f = row.fields;
             match row.namespace.as_str() {
                 "ticket_state" => {
-                    store.states.insert(row.id.clone(), State {
-                        id:           row.id,
-                        column:       text(&f, "column").parse().unwrap_or_default(),
-                        needs_holder: flag(&f, "needs_holder"),
-                        needs_met:    flag(&f, "needs_met"),
-                        closed:       flag(&f, "closed"),
-                        satisfies:    flag(&f, "satisfies"),
-                        fields:       f,
-                    });
+                    match column_of(&f) {
+                        Ok(column) => {
+                            store.states.insert(row.id.clone(), State {
+                                id: row.id,
+                                column,
+                                needs_holder: flag(&f, "needs_holder"),
+                                needs_met: flag(&f, "needs_met"),
+                                closed: flag(&f, "closed"),
+                                satisfies: flag(&f, "satisfies"),
+                                fields: f,
+                            });
+                        },
+                        Err(why) => {
+                            let name = format!("ticket_state::{}", row.id);
+                            let finding = Finding {
+                                row:     name.clone(),
+                                message: format!("`{name}` {why}"),
+                                place:   Some(row.place.clone()),
+                            };
+                            unread.push(finding);
+                        },
+                    }
                 },
                 "ticket_kind" => {
                     store.kinds.insert(row.id.clone(), Kind {
@@ -230,8 +253,18 @@ impl Store {
         // orders nothing
         moves.sort_by(|a, b| (&a.2.at, a.0, a.1).cmp(&(&b.2.at, b.0, b.1)));
         store.moves = moves.into_iter().map(|(_, _, m)| m).collect();
-        store.refused = read.findings;
-        store.withheld = read.withheld;
+        for finding in unread {
+            store
+                .withheld
+                .entry(finding.row.clone())
+                .or_default()
+                .push(finding.clone());
+            store.refused.push(finding);
+        }
+        store.refused.extend(read.findings);
+        for (name, why) in read.withheld {
+            store.withheld.entry(name).or_default().extend(why);
+        }
         store.texts = texts;
         Ok(store)
     }
@@ -306,3 +339,7 @@ pub fn withheld_line(row: &str, why: &[Finding]) -> String {
     let why: Vec<&str> = why.iter().map(|f| f.message.as_str()).collect();
     format!("`{row}` is withheld by the registry: {}", why.join("; "))
 }
+
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod tests;

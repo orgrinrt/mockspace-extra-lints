@@ -34,6 +34,24 @@ pub const WITHHELD: &str = "[[ticket]]\nid = \"withheld\"\ntitle = \"Withheld\"\
 /// The line a tool says of `WITHHELD`, in the registry's words.
 pub const WITHHELD_SAID: &str = "`ticket::withheld` is withheld by the registry: `ticket::withheld` holds `\"soon\"` in its `integer` field `rank`, which is no value of that type";
 
+/// Rows the registry refuses and keeps no row of by an id to name them by: one with no `id`, one whose
+/// key is no name, and a namespace written as a table where an array of tables stands. Each is its
+/// text and the words a tool says of it, with a file of their own under `ticket/items/`.
+pub const UNKEPT: [(&str, &str); 3] = [
+    (
+        "[[ticket]]\ntitle = \"No id\"\nkind = \"task\"\n",
+        "a row of `ticket` has no `id`",
+    ),
+    (
+        "[[ticket]]\nid = \"A-B\"\ntitle = \"Bad key\"\nkind = \"task\"\n",
+        "`A-B` is no path of names",
+    ),
+    (
+        "[ticket]\nid = \"table\"\ntitle = \"Table\"\nkind = \"task\"\n",
+        "`ticket` is no array of tables",
+    ),
+];
+
 /// A temporary registry, removed when it goes out of scope.
 pub struct Scratch {
     /// The mock directory the registry sits in, as a tool is handed it.
@@ -81,6 +99,11 @@ impl Scratch {
     /// Writes `ticket::withheld`, which the registry withholds, its rank no whole number.
     pub fn withhold(&self) {
         self.append("ticket/items/withheld.toml", WITHHELD);
+    }
+
+    /// Writes the row `UNKEPT[n]`, which the registry refuses without a row kept for it.
+    pub fn leave_unkept(&self, n: usize) {
+        self.append(&format!("ticket/items/unkept{n}.toml"), UNKEPT[n].0);
     }
 
     /// The text of a file of the scratch.
