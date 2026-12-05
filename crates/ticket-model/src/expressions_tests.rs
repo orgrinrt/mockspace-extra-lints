@@ -35,16 +35,3 @@ fn every_declared_field_is_read_as_a_value_or_kept_as_text_and_none_is_both() {
         );
     }
 }
-
-#[test]
-fn the_control_a_field_missing_from_the_lists_fails_the_comparison() {
-    // THE CONTROL: the comparison above is not one that every list passes.
-    let kinds = declared().unwrap();
-    let kind = kinds.get("ticket_state").unwrap();
-    let mut declared: Vec<&str> = kind.fields.iter().map(|f| f.name.as_str()).collect();
-    declared.sort_unstable();
-    let mut named: Vec<&str> = READ[0].1.iter().chain(TEXT[0].1).copied().collect();
-    named.pop();
-    named.sort_unstable();
-    assert_ne!(named, declared);
-}

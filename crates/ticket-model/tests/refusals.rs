@@ -73,19 +73,22 @@ fn a_row_with_no_id_a_key_that_is_no_name_and_a_table_for_rows_are_each_said_as_
             "no id",
             "[[ticket]]\ntitle = \"One\"\nkind = \"task\"\n",
             "`ticket at a.toml:1` is withheld by the registry: a row of `ticket` has no `id`",
+            "ticket",
         ),
         (
             "a key that is no name",
             "[[ticket]]\nid = \"A-B\"\ntitle = \"One\"\nkind = \"task\"\n",
             "`ticket::A-B` is withheld by the registry: ",
+            "ticket::A-B",
         ),
         (
             "a table for rows",
             "[ticket]\nid = \"one\"\ntitle = \"One\"\nkind = \"task\"\n",
             "`ticket at a.toml:1` is withheld by the registry: `ticket` is no array of tables",
+            "ticket",
         ),
     ];
-    for (label, text, said) in cases {
+    for (label, text, said, on) in cases {
         let s = store(&[("v.toml", &vocab), ("a.toml", text)]);
         assert!(
             s.withheld_lines().iter().any(|l| l.starts_with(said)),
@@ -94,15 +97,23 @@ fn a_row_with_no_id_a_key_that_is_no_name_and_a_table_for_rows_are_each_said_as_
         );
         assert!(s.tickets.is_empty(), "{label}: no row is kept");
         assert!(
+            rules::check_store(&s).iter().any(|f| f.row == on),
+            "{label}: the check says it as well, on `{on}`: {:?}",
             rules::check_store(&s)
-                .iter()
-                .any(|f| f.row.starts_with("ticket")),
-            "{label}: the check says it as well"
         );
     }
-    // THE CONTROL: a store that holds none says nothing.
-    let clean = store(&[("v.toml", &vocab), ("a.toml", &row("ticket", "one", TICKET, &[]))]);
+    // THE CONTROL: a store that holds none says nothing, here or by the check.
+    let clean = store(&[
+        ("v.toml", &vocab),
+        ("a.toml", &row("ticket", "one", TICKET, &[])),
+        ("m.toml", &row("ticket_move", "m1", MOVE, &[])),
+    ]);
     assert!(clean.withheld_lines().is_empty());
+    assert!(
+        rules::check_store(&clean).is_empty(),
+        "{:?}",
+        rules::check_store(&clean)
+    );
 }
 
 #[test]

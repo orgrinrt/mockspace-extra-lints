@@ -506,16 +506,36 @@ fn an_empty_link_clears_the_field_as_it_did_and_clearing_the_kind_is_refused() {
     s.add("Plant", &[("related", &["subject::engine"])])
         .unwrap();
     let at = ["--by", "tester", "--at", "2026-10-23T11:00:00Z"];
-    let cleared = run(&s, &[&["plant", "--shows", ""][..], &at].concat());
+    let held = load(&registry_dir(&s.mock)).unwrap();
+    assert_eq!(held.tickets["plant"].many("related"), ["subject::engine"]);
+    let cleared = run(&s, &[&["plant", "--related", ""][..], &at].concat());
     assert!(
         matches!(cleared.outcome, Outcome::Clean { .. }),
         "{:?}",
         cleared.outcome
     );
-    let kind = run(&s, &[&["plant", "--kind", ""][..], &at].concat());
+    let after = load(&registry_dir(&s.mock)).unwrap();
     assert!(
-        matches!(kind.outcome, Outcome::Inconclusive { .. }),
-        "{:?}",
-        kind.outcome
+        after.tickets["plant"].many("related").is_empty(),
+        "the field held a value and holds none"
+    );
+    assert_eq!(after.tickets["plant"].one("kind"), "task");
+    let before = s.read("ticket/items/plant.toml");
+    let kind = run(&s, &[&["plant", "--kind", ""][..], &at].concat());
+    match kind.outcome {
+        Outcome::Inconclusive {
+            ref reason,
+        } => {
+            assert!(
+                reason.contains("withheld by the registry") && reason.contains("`kind`"),
+                "{reason}"
+            )
+        },
+        ref o => panic!("{o:?}"),
+    }
+    assert_eq!(
+        s.read("ticket/items/plant.toml"),
+        before,
+        "nothing is written"
     );
 }
