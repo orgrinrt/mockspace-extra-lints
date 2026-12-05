@@ -6,12 +6,11 @@
 //! Rewriting fields of a ticket's row inside its file, and nothing else in it.
 //!
 //! The file is edited as text and not re-rendered, so a comment, an order or a spelling somebody gave
-//! the row survives, and the moves under it are not touched. The result is parsed again and has to say
-//! what was asked before anyone writes it.
+//! the row survives, and the moves under it are not touched. The caller reads the result again through
+//! the registry, which has to say what was asked before anyone writes it.
 
 use ticket_model::model::Fields;
-
-use crate::write::render_field;
+use ticket_model::render;
 
 /// The lines `start..end` of the `[[ticket]]` block holding `id`, header included.
 fn block_of(lines: &[&str], id: &str) -> Option<(usize, usize)> {
@@ -91,7 +90,7 @@ fn field_span(lines: &[&str], from: usize, to: usize, key: &str) -> Option<(usiz
 ///
 /// # Errors
 ///
-/// When the file holds no row for `id`, or the edited text does not say what was asked.
+/// When the file holds no row for `id`.
 pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String> {
     let lines: Vec<&str> = text.split_inclusive('\n').collect();
     let (start, end) =
@@ -101,7 +100,7 @@ pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String>
     let mut spans: Vec<(usize, usize, &str)> = Vec::new();
     let mut added = String::new();
     for (key, values) in links {
-        let new = render_field(key, values);
+        let new = render::field("ticket", key, values);
         match field_span(&lines, start + 1, end, key) {
             Some((a, b)) => spans.push((a, b, key.as_str())),
             None => added.push_str(&new),
@@ -109,7 +108,7 @@ pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String>
     }
     spans.sort_by(|x, y| y.0.cmp(&x.0));
     for (a, b, key) in spans {
-        out.splice(a .. b, [render_field(key, &links[key])]);
+        out.splice(a .. b, [render::field("ticket", key, &links[key])]);
     }
     if !added.is_empty() {
         let shifted_end = out.len() - (lines.len() - end);
@@ -122,41 +121,5 @@ pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String>
         }
         out.insert(last + 1, added);
     }
-    let result: String = out.concat();
-    verify(&result, id, links)?;
-    Ok(result)
-}
-
-/// Whether `text` parses and its row for `id` holds exactly `links`.
-fn verify(text: &str, id: &str, links: &Fields) -> Result<(), String> {
-    let doc: toml::Table = text
-        .parse()
-        .map_err(|e| format!("the edited row does not parse, so nothing is written: {e}"))?;
-    let row = doc
-        .get("ticket")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_table)
-        .find(|t| t.get("id").and_then(toml::Value::as_str) == Some(id))
-        .ok_or_else(|| format!("the edited file holds no row for `{id}`"))?;
-    for (key, want) in links {
-        let got: Vec<String> = match row.get(key) {
-            None => Vec::new(),
-            Some(toml::Value::String(s)) => vec![s.clone()],
-            Some(toml::Value::Array(a)) => {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(String::from))
-                    .collect()
-            },
-            Some(toml::Value::Integer(n)) => vec![n.to_string()],
-            Some(_) => vec![String::from("?")],
-        };
-        if got != *want {
-            return Err(format!(
-                "the row's `{key}` would read {got:?} and not {want:?}, so nothing is written"
-            ));
-        }
-    }
-    Ok(())
+    Ok(out.concat())
 }

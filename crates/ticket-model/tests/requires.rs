@@ -12,17 +12,32 @@ const STATES: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 0
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "waiting"
 column = 1
 needs_holder = true
+title = "waiting"
+what = "waiting."
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "done"
 column = 2
 closed = true
 satisfies = true
+title = "done"
+what = "done."
+needs_holder = false
+needs_met = false
 "#;
 
 // the third kind is one a later row adds with a field of its own, and the rules know none of the three
@@ -32,18 +47,24 @@ id = "question"
 states = ["backlog", "waiting", "done"]
 initial = "backlog"
 requires = ["related:subject"]
+title = "question"
+what = "question."
 
 [[ticket_kind]]
 id = "job"
 states = ["backlog", "waiting", "done"]
 initial = "backlog"
 requires = ["brief", "branch"]
+title = "job"
+what = "job."
 
 [[ticket_kind]]
 id = "note"
 states = ["backlog", "waiting", "done"]
 initial = "backlog"
-requires = ["where"]
+requires = ["shows"]
+title = "note"
+what = "note."
 "#;
 
 /// A ticket of `kind` with `fields` as lines of its row, moved to `to` held by `holder`.
@@ -138,10 +159,10 @@ fn a_kind_added_with_its_own_required_field_is_held_to_it_with_no_code_for_the_k
     let found = findings(&[bare]);
     assert_eq!(found.len(), 1, "{found:?}");
     assert!(
-        found[0].contains("`note`") && found[0].contains("`where`"),
+        found[0].contains("`note`") && found[0].contains("`shows`"),
         "{found:?}"
     );
-    let filled = ticket("n", "note", "where = \"somewhere\"", "waiting", "op");
+    let filled = ticket("n", "note", "shows = \"somewhere\"", "waiting", "op");
     assert_eq!(findings(&[filled]), Vec::<String>::new());
 }
 

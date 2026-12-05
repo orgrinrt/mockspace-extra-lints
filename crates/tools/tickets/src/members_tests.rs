@@ -177,7 +177,10 @@ fn a_priority_is_a_whole_number_written_plain_and_a_word_is_refused() {
     let err = s
         .links(&id, "", None, &[("priority", &["soon"])])
         .unwrap_err();
-    assert!(err.contains("whole number"), "{err}");
+    assert!(
+        err.contains("`integer` field `priority`, which is no value of that type"),
+        "{err}"
+    );
     s.links(&id, "", None, &[("priority", &["9"])]).unwrap();
     assert_eq!(
         crate::load(&s.root).unwrap().tickets[&id].one("priority"),

@@ -13,9 +13,8 @@
 
 use std::path::Path;
 
-use mockspace::tool::{ArgSpec, Purpose, Tool, ToolContext, ToolReport};
-
 use mockspace::reading::Reading;
+use mockspace::tool::{ArgSpec, Purpose, Tool, ToolContext, ToolReport};
 use registry_lints::fixme_markers;
 use registry_lints::layout::{ContentDirs, Layout};
 
@@ -28,26 +27,34 @@ fn live_layout(repo: &Path, mock_dir: &Path) -> Layout {
 /// The live files that hold a marker citing `from`, each with the text it has once the marker cites
 /// `to`, in the repository whose mock directory is `mock_dir`. Nothing is written; this only reads.
 fn recited(repo: &Path, mock_dir: &Path, from: &str, to: &str) -> Vec<(String, String)> {
-    fixme_markers::sources(&Reading::new(repo).view(), repo, &live_layout(repo, mock_dir))
-        .into_iter()
-        .filter(|s| s.scope == fixme_markers::Scope::Live)
-        .filter_map(|s| fixme_markers::recite(&s.text, s.kind, from, to).map(|text| (s.rel, text)))
-        .collect()
+    fixme_markers::sources(
+        &Reading::new(repo).view(),
+        repo,
+        &live_layout(repo, mock_dir),
+    )
+    .into_iter()
+    .filter(|s| s.scope == fixme_markers::Scope::Live)
+    .filter_map(|s| fixme_markers::recite(&s.text, s.kind, from, to).map(|text| (s.rel, text)))
+    .collect()
 }
 
 /// The live markers that cite `ticket`, each as its file and line, in the files `recited` reads.
 fn citing(repo: &Path, mock_dir: &Path, ticket: &str) -> Vec<(String, usize)> {
-    fixme_markers::sources(&Reading::new(repo).view(), repo, &live_layout(repo, mock_dir))
-        .into_iter()
-        .filter(|s| s.scope == fixme_markers::Scope::Live)
-        .flat_map(|s| {
-            fixme_markers::scan(&s.text, s.kind)
-                .into_iter()
-                .filter(|m| m.tag.as_deref().is_some_and(|t| t.trim() == ticket))
-                .map(|m| (s.rel.clone(), m.line))
-                .collect::<Vec<_>>()
-        })
-        .collect()
+    fixme_markers::sources(
+        &Reading::new(repo).view(),
+        repo,
+        &live_layout(repo, mock_dir),
+    )
+    .into_iter()
+    .filter(|s| s.scope == fixme_markers::Scope::Live)
+    .flat_map(|s| {
+        fixme_markers::scan(&s.text, s.kind)
+            .into_iter()
+            .filter(|m| m.tag.as_deref().is_some_and(|t| t.trim() == ticket))
+            .map(|m| (s.rel.clone(), m.line))
+            .collect::<Vec<_>>()
+    })
+    .collect()
 }
 
 /// The refusal for a move that closes a ticket and leaves markers citing it, or nothing where the move
@@ -155,10 +162,10 @@ impl Tool for TicketMove {
             .as_deref()
             .map(|to| recited(ctx.repo_root, ctx.mock_dir, &request.ticket, to))
             .unwrap_or_default();
-        if let Err(e) = tickets::write::move_ticket(&tickets::registry_dir(ctx.mock_dir), &request)
-        {
-            return ToolReport::inconclusive(e);
-        }
+        let said = match tickets::write::move_said(&tickets::registry_dir(ctx.mock_dir), &request) {
+            Ok((_, said)) => said,
+            Err(e) => return ToolReport::inconclusive(e),
+        };
         for (rel, text) in &rewrites {
             if let Err(e) = std::fs::write(ctx.repo_root.join(rel), text) {
                 return ToolReport::inconclusive(format!(
@@ -167,7 +174,7 @@ impl Tool for TicketMove {
                 ));
             }
         }
-        ToolReport::reported("", 1)
+        ToolReport::reported(tickets::said_lines(&said), 1)
     }
 }
 

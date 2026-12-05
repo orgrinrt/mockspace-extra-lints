@@ -13,17 +13,25 @@ const VOCABULARY: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 1
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_kind]]
 id = "task"
 states = ["backlog"]
 initial = "backlog"
+title = "task"
+what = "task."
 "#;
 
 /// A task with `links` as lines of its row, in the one state the vocabulary has.
 fn task(id: &str, links: &str) -> String {
     format!(
-        "[[ticket]]\nid = \"{id}\"\nkind = \"task\"\n{links}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"backlog\"\nby = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
+        "[[ticket]]\nid = \"{id}\"\ntitle = \"{id}\"\nkind = \"task\"\n{links}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"backlog\"\nby = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
     )
 }
 

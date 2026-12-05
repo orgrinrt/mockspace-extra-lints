@@ -5,7 +5,7 @@
 
 //! `mock owed [--dry] [--only <patterns>] [--no-fetch]`: a task held by the project's `holder` for every
 //! placeholder marker that cites none, and for every candidate file waiting to be ratified. It files
-//! no question: an agent evaluates the task against the code and the canon, and puts a question to the
+//! no question: somebody evaluates the task against the code and the canon, and puts a question to the
 //! maintainer only with a subject and real options.
 //!
 //! What owes work is written down where it is, as a marker in the code or a candidate file in the
@@ -43,7 +43,7 @@ pub struct Owed {
 const KEYS: &[ConfigKey] = &[
     ConfigKey {
         name:        plan::HOLDER,
-        description: "who holds the tasks `owed` files, such as the channel of the coordinator whose agents evaluate them; nobody when unset",
+        description: "who holds the tasks `owed` files, such as the channel of whoever runs the work and evaluates them; nobody when unset",
     },
     CONTENT_DIRS_KEY,
     ConfigKey {
@@ -136,7 +136,7 @@ impl Tool for Owed {
     }
 
     fn help(&self) -> &'static str {
-        "Reads every authored file for placeholder markers, and the research for candidate files. A marker that cites no ticket is grouped with the markers that say the same, a task is filed for the group on the registry, in the backlog and held by the `holder` of `[tools.owed]`, nobody where it names none, and the marker is rewritten to cite it, keeping its reason. A canon silence, a tag of `maintainer` or of a name in `maintainer_names`, and a candidate file are tasks too, never questions: the task says an agent is to evaluate each marker against the code and the canon, and the list gives each marker with its file and line as it stood then. A marker an earlier run listed on a ticket cites that ticket again and files nothing, whatever line it has moved to. A ticket this filed whose markers are all gone is closed, a task as done and a question filed before this as dropped. Silent when there is nothing to do. `--dry` says what it would do and writes nothing, `--only` takes comma separated patterns, `*` standing for any run of characters, and limits the run to the files they match, so nothing is closed, and `--no-fetch` does not fetch the trunk to say whether the tree is behind it."
+        "Reads every authored file for placeholder markers, and the research for candidate files. A marker that cites no ticket is grouped with the markers that say the same, a task is filed for the group on the registry, in the backlog and held by the `holder` of `[tools.owed]`, nobody where it names none, and the marker is rewritten to cite it, keeping its reason. A canon silence, a tag of `maintainer` or of a name in `maintainer_names`, and a candidate file are tasks too, never questions: the task says somebody is to evaluate each marker against the code and the canon, and the list gives each marker with its file and line as it stood then. A marker an earlier run listed on a ticket cites that ticket again and files nothing, whatever line it has moved to. A ticket this filed whose markers are all gone is closed, a task as done and a question filed before this as dropped. Silent when there is nothing to do. `--dry` says what it would do and writes nothing, `--only` takes comma separated patterns, `*` standing for any run of characters, and limits the run to the files they match, so nothing is closed, and `--no-fetch` does not fetch the trunk to say whether the tree is behind it."
     }
 
     fn run(&self, ctx: &ToolContext<'_>) -> ToolReport {
@@ -161,6 +161,12 @@ impl Owed {
             Ok(s) => s,
             Err(e) => return ToolReport::inconclusive(e),
         };
+        // a ticket the registry withholds is said before the answer, never left out without a word
+        let said = tickets::said_lines(&store.withheld_lines());
+        let saying = |mut r: ToolReport| {
+            r.output.insert_str(0, &said);
+            r
+        };
         let wanted = |rel: &str| args.only.is_empty() || args.only.iter().any(|p| glob(p, rel));
         let mut files = Vec::new();
         let mut candidates = Vec::new();
@@ -171,7 +177,9 @@ impl Owed {
         for s in fixme_markers::sources(&view, ctx.repo_root, &layout) {
             let name = s.rel.rsplit('/').next().unwrap_or(&s.rel);
             if s.scope == Scope::Record {
-                if layout.under_mock(&s.rel).is_some_and(|m| m.starts_with("research/"))
+                if layout
+                    .under_mock(&s.rel)
+                    .is_some_and(|m| m.starts_with("research/"))
                     && name.starts_with("CANDIDATE")
                     && name.ends_with(".md")
                 {
@@ -220,14 +228,22 @@ impl Owed {
             full:           args.only.is_empty(),
         });
         if plan.is_empty() {
-            return ToolReport::reported("", examined);
+            return saying(ToolReport::reported("", examined));
         }
         if args.dry {
-            return ToolReport::reported(describe(&plan, &files), examined);
+            return saying(ToolReport::reported(describe(&plan, &files), examined));
         }
         let at = tickets::time::format_utc(tickets::time::now_secs());
-        match apply::apply(ctx.repo_root, &registry, &store, &files, &plan, &self.holder, &at) {
-            Ok(d) => ToolReport::reported(summary(&d), examined),
+        match apply::apply(
+            ctx.repo_root,
+            &registry,
+            &store,
+            &files,
+            &plan,
+            &self.holder,
+            &at,
+        ) {
+            Ok(d) => saying(ToolReport::reported(summary(&d), examined)),
             Err(e) => ToolReport::inconclusive(e),
         }
     }
@@ -273,6 +289,8 @@ mockspace::lint_pack! {
 }
 
 #[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod scope_tests;
+mod withheld_tests;

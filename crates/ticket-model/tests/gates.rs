@@ -23,7 +23,7 @@ fn store(rows: &[Row<'_>]) -> Store {
             (
                 format!("items/{id}.toml"),
                 format!(
-                    "[[ticket]]\nid = \"{id}\"\nkind = \"{kind}\"\n{lines}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"{to}\"\nby = \"coord\"\nholder = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
+                    "[[ticket]]\nid = \"{id}\"\ntitle = \"{id}\"\nkind = \"{kind}\"\n{lines}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"{to}\"\nby = \"coord\"\nholder = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
                 ),
             )
         })

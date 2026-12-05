@@ -45,10 +45,26 @@ fn a_repointed_list_is_deduplicated_keeping_the_first() {
 }
 
 #[test]
-fn a_bare_id_in_tenets_is_replaced_too() {
-    let t = only("title = \"t\"\ntenets = [\"old\"]");
-    let r = heirs::repoint(&t, &heirs_of(&[("old", &["new"])]));
-    assert_eq!(r.tenets, ["new"]);
+fn a_bare_id_in_related_is_replaced_too_where_a_store_can_hold_one() {
+    // `related` is the one field of a ticket that names the canon, so it is the one `repoint` reads
+    let s = store(&[open("a", "title = \"t\"\nrelated = [\"old\"]")]);
+    let t = s.tickets.get("a").unwrap_or_else(|| panic!("{:?}", s.withheld));
+    let r = heirs::repoint(t, &heirs_of(&[("old", &["new"])]));
+    assert_eq!(r.related, ["new"]);
+}
+
+#[test]
+fn a_ticket_carrying_a_field_no_declaration_gives_is_withheld_and_never_repointed() {
+    // the field the code once read besides `related`: the registry refuses a row writing it
+    let s = store(&[open("a", "title = \"t\"\ntenets = [\"old\"]")]);
+    assert!(s.tickets.is_empty());
+    assert!(
+        s.withheld_lines()
+            .iter()
+            .any(|l| l.contains("`ticket::a`") && l.contains("tenets")),
+        "{:?}",
+        s.withheld_lines()
+    );
 }
 
 #[test]

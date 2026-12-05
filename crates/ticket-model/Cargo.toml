@@ -7,6 +7,5 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-toml.workspace = true
-# the check of a lone name, which an id is
+# the typed registry, the one reader and the one check of a row, and the check of a lone name
 mockspace-registry.workspace = true

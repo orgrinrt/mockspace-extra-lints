@@ -12,16 +12,26 @@ const VOCABULARY: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 0
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_kind]]
 id = "task"
 states = ["backlog"]
 initial = "backlog"
+title = "task"
+what = "task."
 
 [[ticket_kind]]
 id = "question"
 states = ["backlog"]
 initial = "backlog"
+title = "question"
+what = "question."
 "#;
 
 /// A ticket of `kind` whose `options` are the given TOML array text.

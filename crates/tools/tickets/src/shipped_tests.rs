@@ -23,22 +23,11 @@ fn shipped() -> Store {
 /// The field names the pack's shipped declarations, which a consumer copies into its `mockspace.toml`,
 /// give a namespace.
 fn declared_fields(namespace: &str) -> BTreeSet<String> {
-    let src = std::fs::read_to_string(shipped_registry().join("namespaces.toml"))
-        .expect("the shipped declarations");
-    let doc: toml::Table = src.parse().expect("the shipped declarations parse");
-    let spaces = doc["registry"]["namespace"].as_array().expect("namespaces");
-    let space = spaces
-        .iter()
-        .filter_map(toml::Value::as_table)
-        .find(|t| t.get("key").and_then(toml::Value::as_str) == Some(namespace))
+    let kinds = ticket_model::schema::declarations().expect("the shipped declarations read");
+    let kind = kinds
+        .get(namespace)
         .unwrap_or_else(|| panic!("`{namespace}` is declared"));
-    space["field"]
-        .as_array()
-        .expect("fields")
-        .iter()
-        .filter_map(|f| f.get("name").and_then(toml::Value::as_str))
-        .map(String::from)
-        .collect()
+    kind.fields.iter().map(|f| f.name.clone()).collect()
 }
 
 #[test]
@@ -140,19 +129,4 @@ fn the_fields_a_question_and_a_comment_need_are_declared() {
     for f in ["quote", "where"] {
         assert!(note.contains(f), "`note` does not declare `{f}`");
     }
-}
-
-#[test]
-fn every_field_the_tool_writes_to_a_ticket_row_is_declared() {
-    let declared = declared_fields("ticket");
-    for f in crate::write::written_fields() {
-        assert!(
-            declared.contains(f),
-            "the tool writes `{f}` to a ticket row, and `mockspace.toml` does not declare it"
-        );
-    }
-    assert!(
-        crate::write::written_fields().contains(&"tags"),
-        "the tags a ticket is marked with are among the fields written"
-    );
 }

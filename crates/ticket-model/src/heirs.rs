@@ -19,11 +19,13 @@ pub type Heirs = BTreeMap<String, Vec<String>>;
 /// The tag a ticket about a demotion carries.
 pub const DEMOTED_TAG: &str = "demoted-row";
 
+/// The one field of a ticket that names the rows of the canon.
+const RELATED: &str = "related";
+
 /// A ticket's links after the heirs replace the superseded rows in them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Repointed {
     pub related: Vec<String>,
-    pub tenets:  Vec<String>,
     /// The superseded rows left in place because they have several heirs.
     pub left:    Vec<String>,
     /// Whether any entry was replaced.
@@ -59,14 +61,12 @@ fn row_of(entry: &str) -> &str {
 /// with its heirs.
 fn naming<'a>(t: &Ticket, heirs: &'a Heirs) -> Vec<(&'a str, &'a [String])> {
     let mut out: Vec<(&str, &[String])> = Vec::new();
-    for field in ["related", "tenets"] {
-        for e in t.many(field) {
-            if let Some((old, new)) = heirs.get_key_value(row_of(e))
-                && !about_demotion(t, old)
-                && !out.iter().any(|(o, _)| *o == old)
-            {
-                out.push((old.as_str(), new.as_slice()));
-            }
+    for e in t.many(RELATED) {
+        if let Some((old, new)) = heirs.get_key_value(row_of(e))
+            && !about_demotion(t, old)
+            && !out.iter().any(|(o, _)| *o == old)
+        {
+            out.push((old.as_str(), new.as_slice()));
         }
     }
     out
@@ -94,12 +94,11 @@ fn rewrite(t: &Ticket, field: &str, heirs: &Heirs, changed: &mut bool) -> Vec<St
     out
 }
 
-/// The `related` and `tenets` a ticket should hold: each superseded row with exactly one heir replaced
+/// The `related` a ticket should hold: each superseded row with exactly one heir replaced
 /// by it, deduplicated keeping the first, and the rows with several heirs named in `left`.
 pub fn repoint(t: &Ticket, heirs: &Heirs) -> Repointed {
     let mut changed = false;
-    let related = rewrite(t, "related", heirs, &mut changed);
-    let tenets = rewrite(t, "tenets", heirs, &mut changed);
+    let related = rewrite(t, RELATED, heirs, &mut changed);
     let left = naming(t, heirs)
         .into_iter()
         .filter(|(_, new)| new.len() != 1)
@@ -107,7 +106,6 @@ pub fn repoint(t: &Ticket, heirs: &Heirs) -> Repointed {
         .collect();
     Repointed {
         related,
-        tenets,
         left,
         changed,
     }
@@ -132,6 +130,7 @@ pub fn left_naming(store: &Store, heirs: &Heirs) -> Vec<Finding> {
             (!named.is_empty()).then(|| {
                 Finding {
                     row:     format!("ticket::{}", t.id),
+                    place:   None,
                     message: format!("names {}", named.join(", ")),
                 }
             })

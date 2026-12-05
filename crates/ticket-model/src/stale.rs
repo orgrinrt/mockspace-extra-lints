@@ -71,6 +71,7 @@ pub fn gone_names(store: &Store, tree: &impl Tree) -> Vec<Finding> {
         if !gone.is_empty() {
             out.push(Finding {
                 row:     format!("ticket::{}", t.id),
+                place:   None,
                 message: format!(
                     "may be settled, it names what the tree lost: {}",
                     gone.join(", ")
@@ -106,6 +107,7 @@ pub fn left_open(store: &Store) -> Vec<Finding> {
         if is_closed && !open_children.is_empty() {
             out.push(Finding {
                 row:     format!("ticket::{}", t.id),
+                place:   None,
                 message: format!(
                     "is closed while its child `{}` is open",
                     open_children.join("`, `")
@@ -120,6 +122,7 @@ pub fn left_open(store: &Store) -> Vec<Finding> {
         {
             out.push(Finding {
                 row:     format!("ticket::{}", t.id),
+                place:   None,
                 message: format!(
                     "is open while all {} of its children and everything it needs are closed",
                     children.len()
@@ -158,7 +161,10 @@ pub fn closable(store: &Store, tree: &impl Tree) -> Vec<Closable> {
         if !open(&t.id) || by_answer || held {
             continue;
         }
-        let names = names_in(&format!("{}\n{}", t.one("title"), t.one("what")), tree.crate_prefix());
+        let names = names_in(
+            &format!("{}\n{}", t.one("title"), t.one("what")),
+            tree.crate_prefix(),
+        );
         let gone: Option<Vec<(String, String)>> = names
             .iter()
             .map(|n| tree.gone(n).map(|by| (n.clone(), by)))

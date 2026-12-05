@@ -13,7 +13,7 @@ use mockspace_extra_ticket_model::rules;
 
 #[test]
 fn the_check_names_a_committed_gate_holding_back_a_kind_that_is_none() {
-    // Mutation: `check_store` stops handing the engine the `holds_back` references, so a hand edit passes.
+    // Mutation: `check_store` stops handing the registry the `holds_back` references, so a hand edit passes.
     let s = store(&[
         open("gate", "holds_back = [\"chore\"]"),
         open("fine", "holds_back = [\"task\"]"),

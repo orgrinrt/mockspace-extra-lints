@@ -15,13 +15,25 @@ use crate::gives::gives;
 use crate::model::{Fields, Kind, Move, Store, Ticket};
 
 mod new;
-pub use new::{NewRequest, NewTicket, new_ticket, slugify};
+pub use new::{NewRequest, NewTicket, new_ticket, slugify, ticket_id};
 
-/// A row that breaks a rule, addressed by the row and said in a sentence.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A row that breaks a rule, addressed by the row and said in a sentence. A finding of the registry
+/// carries the place of the row it is about, the file and the line, and its sentence names the row;
+/// a finding of a rule here carries no place, and is said after its row.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Finding {
     pub row:     String,
     pub message: String,
+    pub place:   Option<mockspace_registry::Place>,
+}
+
+impl std::fmt::Display for Finding {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match &self.place {
+            Some(p) => write!(f, "{p}: {}", self.message),
+            None => write!(f, "`{}`: {}", self.row, self.message),
+        }
+    }
 }
 
 /// The open tickets whose `needs` names `ticket`: what closing it unsatisfied would leave waiting on
@@ -99,7 +111,7 @@ pub fn entry(
     holder: &str,
 ) -> Result<(), String> {
     let Some(state) = store.states.get(to) else {
-        // the callers ran the engine's check of the move first, which refuses a state that is no row
+        // the callers ran the registry's check of the move first, which refuses a state that is no row
         return Err(format!("`{to}` was let through with no state row"));
     };
     if !kind.states.iter().any(|s| s == to) {
@@ -139,9 +151,13 @@ pub fn entry(
 /// A sentence naming the rule that refuses it.
 pub fn check_move(store: &Store, m: &Move) -> Result<(), String> {
     let (ticket, to, holder) = (m.ticket.as_str(), m.to.as_str(), m.holder.as_str());
-    crate::schema::refuse(store, &[crate::schema::Written::moved(m)])?;
-    crate::schema::refuse_ticket(store, ticket)?;
-    // the engine's check above refused a ticket or a kind that is no row, so these find theirs
+    refused_on(store, ticket)?;
+    // a move the store holds already was checked as it was read; a new one is checked as written
+    if !store.moves.iter().any(|held| held.id == m.id) {
+        let (path, text) = moved_text(store, m);
+        crate::schema::refuse(store, &path, &text)?;
+    }
+    // the registry's check above refused a ticket or a kind that is no row, so these find theirs
     let (Some(t), Some(kind)) = (
         store.tickets.get(ticket),
         store
@@ -239,8 +255,8 @@ pub fn branch_taken(branch: &str, holder: &str) -> String {
     format!("`branch` names `{branch}`, which ticket `{holder}` holds already")
 }
 
-/// Whether two tickets are of one set: both hold the same non-empty `set`, the name a helper's set of
-/// jobs shares on its one branch.
+/// Whether two tickets are of one set: both hold the same non-empty `set`, the name a set of jobs
+/// given to one party shares on its one branch.
 pub fn same_set(a: &Ticket, b: &Ticket) -> bool {
     !a.one("set").is_empty() && a.one("set") == b.one("set")
 }
@@ -283,6 +299,7 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
         out.push(Finding {
             row,
             message,
+            place: None,
         })
     };
     for t in store.tickets.values() {
@@ -368,7 +385,7 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
     }
     for m in &store.moves {
         let row = format!("ticket_move::{}", m.id);
-        // a move naming no ticket or no state is the engine's finding, below
+        // a move naming no ticket or no state is the registry's finding, below
         let judged = store.states.get(&m.to).and_then(|state| {
             store.tickets.get(&m.ticket).and_then(|t| {
                 store
@@ -381,11 +398,6 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
             say(row, e);
         }
     }
-    // every reference that points nowhere, a kind, a need, a parent, a held kind, a move's ticket or
-    // state, in the engine's own words
-    for f in crate::schema::check(store) {
-        say(f.row, f.message);
-    }
     for field in ["needs", "part_of"] {
         if let Some(ring) = cycle(store, field) {
             say(
@@ -394,10 +406,13 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
             );
         }
     }
+    // what the registry refused of the rows and every reference that points nowhere or at a withheld
+    // row, a kind, a need, a parent, a held kind, a move's ticket or state, in the registry's words
+    out.extend(store.refused.iter().cloned());
     out
 }
 
-/// Whether the links a ticket holds in `store` may stand: every reference the engine checks names a
+/// Whether the links a ticket holds in `store` may stand: every reference the registry checks names a
 /// row, `needs` and `part_of` do not name the ticket itself, and no cycle runs among those of one
 /// field, the gates read as needs. The store is the one with the edit already applied.
 ///
@@ -405,7 +420,7 @@ pub fn check_store(store: &Store) -> Vec<Finding> {
 ///
 /// A sentence naming the field and the rule that refuses it.
 pub fn check_links(store: &Store, ticket: &str) -> Result<(), String> {
-    crate::schema::refuse_ticket(store, ticket)?;
+    refused_on(store, ticket)?;
     let Some(t) = store.tickets.get(ticket) else {
         return Err(format!("`{ticket}` was let through with no ticket row"));
     };
@@ -419,4 +434,45 @@ pub fn check_links(store: &Store, ticket: &str) -> Result<(), String> {
     }
     crate::choice::check(t.many(crate::choice::FIELD), t.many(crate::options::FIELD))?;
     Ok(())
+}
+
+/// The file a move of `m`'s ticket is written to and its text with the move after it: the text the
+/// registry checks and the text a maker writes. A move of a ticket the store does not hold goes to a
+/// file of its own, so the registry says its ticket is no row.
+pub fn moved_text(store: &Store, m: &Move) -> (String, String) {
+    let row = crate::render::moved(m);
+    let Some(t) = store.tickets.get(&m.ticket) else {
+        return (format!("the move `{}`", m.id), row);
+    };
+    let mut text = store.text_of(&t.file).unwrap_or_default().to_string();
+    if !text.is_empty() && !text.ends_with('\n') {
+        text.push('\n');
+    }
+    text.push_str(&format!("\n{row}"));
+    (t.file.clone(), text)
+}
+
+/// Whether the registry withholds the ticket `id` or refuses a reference of it, as `store` holds it.
+///
+/// # Errors
+///
+/// The registry's sentence: why the ticket is withheld, or the first finding about its row.
+pub fn refused_on(store: &Store, id: &str) -> Result<(), String> {
+    let row = format!("ticket::{id}");
+    if let Some(said) = withheld(store, id) {
+        return Err(said);
+    }
+    match store.refused.iter().find(|f| f.row == row) {
+        Some(f) => Err(f.message.clone()),
+        None => Ok(()),
+    }
+}
+
+/// The line saying the ticket `id` is withheld by the registry and why, where it is.
+pub fn withheld(store: &Store, id: &str) -> Option<String> {
+    let row = format!("ticket::{id}");
+    store
+        .withheld
+        .get(&row)
+        .map(|why| crate::model::withheld_line(&row, why))
 }
