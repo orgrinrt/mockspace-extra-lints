@@ -141,18 +141,3 @@ fn the_fields_a_question_and_a_comment_need_are_declared() {
         assert!(note.contains(f), "`note` does not declare `{f}`");
     }
 }
-
-#[test]
-fn every_field_the_tool_writes_to_a_ticket_row_is_declared() {
-    let declared = declared_fields("ticket");
-    for f in crate::write::written_fields() {
-        assert!(
-            declared.contains(f),
-            "the tool writes `{f}` to a ticket row, and `mockspace.toml` does not declare it"
-        );
-    }
-    assert!(
-        crate::write::written_fields().contains(&"tags"),
-        "the tags a ticket is marked with are among the fields written"
-    );
-}

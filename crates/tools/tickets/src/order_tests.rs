@@ -50,10 +50,11 @@ fn moves_of_one_second_are_made_and_the_last_written_is_the_state() {
 #[test]
 fn a_rank_that_is_no_whole_number_is_refused_and_no_ticket_is_made() {
     let s = Scratch::new();
-    for rank in ["soon", "1.5", "", "3 4"] {
+    // an empty value is no value, as it is of every field, so it is no rank to refuse
+    for rank in ["soon", "1.5", "3 4"] {
         let err = s.add("Ranked", &[("rank", &[rank])]).unwrap_err();
         assert!(
-            err.contains("rank") && err.contains("whole number"),
+            err.contains("`integer` field `rank`, which is no value of that type"),
             "{rank:?}: {err}"
         );
     }

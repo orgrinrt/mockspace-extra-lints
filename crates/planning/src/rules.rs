@@ -21,6 +21,7 @@ pub const FACTS: [(&str, &str); 3] =
 fn finding(row: &Row, message: String) -> Finding {
     Finding {
         row: row.address(),
+        place: None,
         message,
     }
 }

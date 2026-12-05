@@ -10,8 +10,7 @@
 //! what was asked before anyone writes it.
 
 use ticket_model::model::Fields;
-
-use crate::write::render_field;
+use ticket_model::render;
 
 /// The lines `start..end` of the `[[ticket]]` block holding `id`, header included.
 fn block_of(lines: &[&str], id: &str) -> Option<(usize, usize)> {
@@ -101,7 +100,7 @@ pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String>
     let mut spans: Vec<(usize, usize, &str)> = Vec::new();
     let mut added = String::new();
     for (key, values) in links {
-        let new = render_field(key, values);
+        let new = render::field("ticket", key, values);
         match field_span(&lines, start + 1, end, key) {
             Some((a, b)) => spans.push((a, b, key.as_str())),
             None => added.push_str(&new),
@@ -109,7 +108,7 @@ pub fn set_links(text: &str, id: &str, links: &Fields) -> Result<String, String>
     }
     spans.sort_by(|x, y| y.0.cmp(&x.0));
     for (a, b, key) in spans {
-        out.splice(a .. b, [render_field(key, &links[key])]);
+        out.splice(a .. b, [render::field("ticket", key, &links[key])]);
     }
     if !added.is_empty() {
         let shifted_end = out.len() - (lines.len() - end);

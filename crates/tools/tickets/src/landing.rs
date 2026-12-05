@@ -210,6 +210,7 @@ pub fn findings(store: &Store, trunk: &impl Trunk) -> Vec<Finding> {
         if let Some(sha) = landed(store, &t.id, trunk) {
             out.push(Finding {
                 row:     format!("ticket::{}", t.id),
+                place:   None,
                 message: format!(
                     "its branch `{}` landed at {sha}, and the ticket is still in `{}`",
                     t.one("branch"),

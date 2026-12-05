@@ -95,6 +95,7 @@ impl Known {
                 (!bad.is_empty()).then(|| {
                     Finding {
                         row:     format!("ticket::{}", t.id),
+                        place:   None,
                         message: format!(
                             "it links {}, which no row of the canon carries",
                             bad.iter()

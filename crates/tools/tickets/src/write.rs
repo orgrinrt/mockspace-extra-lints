@@ -13,7 +13,7 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use ticket_model::model::{Fields, Move, Store, parse_rank};
+use ticket_model::model::{Fields, Move, Store};
 use ticket_model::rules;
 
 use crate::ids::move_id;
@@ -102,96 +102,6 @@ impl TagEdit {
     }
 }
 
-/// A TOML basic string.
-pub(crate) fn quote(s: &str) -> String {
-    let mut out = String::from("\"");
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-fn line(out: &mut String, key: &str, values: &[String], integer: bool, list: bool) {
-    let values: Vec<&String> = values.iter().filter(|v| !v.is_empty()).collect();
-    if values.is_empty() {
-        return;
-    }
-    let one = |v: &String| if integer { v.clone() } else { quote(v) };
-    if list {
-        let items: Vec<String> = values.iter().map(|v| quote(v)).collect();
-        out.push_str(&format!("{key} = [{}]\n", items.join(", ")));
-    } else {
-        out.push_str(&format!("{key} = {}\n", one(values[0])));
-    }
-}
-
-/// Fields in the order a ticket is written, with whether each is a list or an integer.
-const ORDER: [(&str, bool, bool); 21] = [
-    ("title", false, false),
-    ("kind", false, false),
-    ("what", false, false),
-    ("options", false, true),
-    ("choice", false, false),
-    ("needs", false, true),
-    ("part_of", false, false),
-    ("superseded_by", false, true),
-    ("holds_back", false, true),
-    ("related", false, true),
-    ("contracts", false, true),
-    ("shows", false, false),
-    ("repos", false, true),
-    ("branch", false, false),
-    ("set", false, false),
-    ("brief", false, false),
-    ("session", false, false),
-    ("preview", false, true),
-    ("tags", false, true),
-    ("rank", true, false),
-    ("priority", true, false),
-];
-
-/// The names of the fields a ticket row is written with, which the schema has to declare.
-#[cfg(test)]
-pub(crate) fn written_fields() -> Vec<&'static str> {
-    ORDER.iter().map(|(key, ..)| *key).collect()
-}
-
-fn render_ticket(id: &str, fields: &Fields) -> String {
-    let mut out = format!("[[ticket]]\nid = {}\n", quote(id));
-    for (key, integer, list) in ORDER {
-        if let Some(v) = fields.get(key) {
-            line(&mut out, key, v, integer, list);
-        }
-    }
-    out
-}
-
-fn render_move(m: &Move) -> String {
-    let mut out = format!("[[ticket_move]]\nid = {}\n", quote(&m.id));
-    for (k, v) in [
-        ("ticket", &m.ticket),
-        ("to", &m.to),
-        ("by", &m.by),
-        ("at", &m.at),
-        ("holder", &m.holder),
-        ("why", &m.why),
-        ("answer", &m.answer),
-    ] {
-        line(&mut out, k, std::slice::from_ref(v), false, false);
-    }
-    line(&mut out, "picks", &m.picks, false, true);
-    out
-}
-
 fn item_path(registry: &Path, id: &str) -> PathBuf {
     registry.join(ITEMS).join(format!("{id}.toml"))
 }
@@ -232,9 +142,18 @@ fn stamp_tag(fields: &mut Fields, held: &[String], kind: &str, ticket: &str, why
 ///
 /// When a rule refuses it, the id is taken, or the file cannot be written.
 pub fn add(registry: &Path, r: &AddRequest) -> Result<String, String> {
+    add_said(registry, r).map(|(id, _)| id)
+}
+
+/// `add`, giving with the ticket's id a line for each row the registry withholds, for a tool to say.
+///
+/// # Errors
+///
+/// When a rule refuses it, the id is taken, or the file cannot be written.
+pub fn add_said(registry: &Path, r: &AddRequest) -> Result<(String, Vec<String>), String> {
     check_who_when(&r.by, &r.at)?;
     let store = crate::load(registry)?;
-    add_with(&store, registry, r)
+    Ok((add_with(&store, registry, r)?, store.withheld_lines()))
 }
 
 /// `add`, against a store the caller has read, for a caller that adds many tickets in one run and
@@ -246,8 +165,7 @@ pub fn add(registry: &Path, r: &AddRequest) -> Result<String, String> {
 /// When a rule refuses it, the id is taken, or the file cannot be written.
 pub fn add_with(store: &Store, registry: &Path, r: &AddRequest) -> Result<String, String> {
     check_who_when(&r.by, &r.at)?;
-    // the checks are the ticket model crate's, so anything built on it refuses the same request
-    let made = rules::new_ticket(store, &rules::NewRequest {
+    let mut req = rules::NewRequest {
         title:   r.title.clone(),
         id:      r.id.clone(),
         kind:    r.kind.clone(),
@@ -258,12 +176,18 @@ pub fn add_with(store: &Store, registry: &Path, r: &AddRequest) -> Result<String
         move_id: move_id(&r.at, &r.by, 0),
         why:     r.why.clone(),
         fields:  r.fields.clone(),
-    })?;
-    let (id, mut fields, first) = (made.id, made.fields, made.first);
-    stamp_tag(&mut fields, &[], &r.kind, &id, &r.why);
+        file:    String::new(),
+    };
+    // the stamp's tag is among the fields the rows are checked and written with
+    let id = rules::ticket_id(&req);
+    stamp_tag(&mut req.fields, &[], &r.kind, &id, &r.why);
     let path = item_path(registry, &id);
+    req.file = path.display().to_string();
+    // the checks are the ticket model crate's, so anything built on it refuses the same request, and
+    // the text it checked is the text written
+    let made = rules::new_ticket(store, &req)?;
+    let (id, text) = (made.id, made.text);
     std::fs::create_dir_all(path.parent().unwrap_or(registry)).map_err(|e| e.to_string())?;
-    let text = format!("{}\n{}", render_ticket(&id, &fields), render_move(&first));
     let mut file = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -271,16 +195,6 @@ pub fn add_with(store: &Store, registry: &Path, r: &AddRequest) -> Result<String
         .map_err(|e| format!("cannot create {}: {e}", path.display()))?;
     file.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
     Ok(id)
-}
-
-/// One field as the lines it is written in, in the form a ticket row gives it, or nothing when it
-/// holds no value.
-pub(crate) fn render_field(key: &str, values: &[String]) -> String {
-    let mut out = String::new();
-    if let Some((_, integer, list)) = ORDER.iter().find(|(k, ..)| *k == key) {
-        line(&mut out, key, values, *integer, *list);
-    }
-    out
 }
 
 /// Whether `successor` is a ticket the markers citing `ticket` can be handed to: one that exists, that
@@ -345,13 +259,24 @@ fn releases_work(store: &Store, ticket: &str, to: &str) -> bool {
 ///
 /// When a rule refuses it or the file cannot be written; nothing is written then.
 pub fn move_ticket(registry: &Path, r: &MoveRequest) -> Result<String, String> {
+    move_said(registry, r).map(|(id, _)| id)
+}
+
+/// `move_ticket`, giving with the move's id a line for each row the registry withholds, for a tool
+/// to say.
+///
+/// # Errors
+///
+/// When a rule refuses it or the file cannot be written; nothing is written then.
+pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String>), String> {
     check_who_when(&r.by, &r.at)?;
     let mut store = crate::load(registry)?;
-    let held = store
-        .tickets
-        .get(&r.ticket)
-        .ok_or_else(|| format!("`{}` is no ticket", r.ticket))?;
-    let file = PathBuf::from(&held.file);
+    let withheld = store.withheld_lines();
+    let held = store.tickets.get(&r.ticket).ok_or_else(|| {
+        rules::withheld(&store, &r.ticket).unwrap_or_else(|| format!("`{}` is no ticket", r.ticket))
+    })?;
+    let held_file = held.file.clone();
+    let file = PathBuf::from(&held_file);
     let mut links = tag_links(r, held.many("tags"))?;
     ticket_model::contracts::check_fields(&links)?;
     stamp_tag(
@@ -388,15 +313,13 @@ pub fn move_ticket(registry: &Path, r: &MoveRequest) -> Result<String, String> {
     {
         links.insert("branch".to_string(), Vec::new());
     }
-    if let Some(t) = store.tickets.get_mut(&r.ticket) {
-        for (key, values) in &links {
-            let values: Vec<String> = values.iter().filter(|v| !v.is_empty()).cloned().collect();
-            t.fields.insert(key.clone(), values);
-        }
-    }
-    if let Some(p) = links.get("priority").and_then(|v| v.first()) {
-        parse_rank(p)
-            .ok_or_else(|| format!("`priority` is a whole number, and `{p}` is not one"))?;
+    // the links are recorded in the file's text, and the store is read again from it, so every rule
+    // and the registry judge the row as it will be written
+    let mut text = std::fs::read_to_string(&file)
+        .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+    if !links.is_empty() {
+        text = row::set_links(&text, &r.ticket, &links)?;
+        store = store.with_text(&held_file, &text)?;
     }
     rules::check_links(&store, &r.ticket)?;
     rules::check_branch(&store, &r.ticket)?;
@@ -456,17 +379,10 @@ pub fn move_ticket(registry: &Path, r: &MoveRequest) -> Result<String, String> {
         },
     };
     rules::check_move(&store, &m)?;
-    let mut text = std::fs::read_to_string(&file)
-        .map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-    if !links.is_empty() {
-        text = row::set_links(&text, &r.ticket, &links)?;
-    }
     let mut moved = String::new();
     if !r.to.is_empty() {
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-        text.push_str(&format!("\n{}", render_move(&m)));
+        // the text the registry checked the move in, the move after the row
+        text = rules::moved_text(&store, &m).1;
         moved = id;
     }
     if let Some(w) = &r.member {
@@ -482,5 +398,5 @@ pub fn move_ticket(registry: &Path, r: &MoveRequest) -> Result<String, String> {
     std::fs::write(&part, text.as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", part.display()))?;
     std::fs::rename(&part, &file).map_err(|e| format!("cannot replace {}: {e}", file.display()))?;
-    Ok(moved)
+    Ok((moved, withheld))
 }

@@ -14,16 +14,29 @@ const TEXT: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 1
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "doing"
 column = 2
 needs_holder = true
+title = "doing"
+what = "doing."
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_kind]]
 id = "task"
 states = ["backlog", "doing"]
 initial = "backlog"
+title = "task"
+what = "task."
 
 [[ticket]]
 id = "taken"
@@ -149,13 +162,12 @@ fn a_rank_is_a_whole_number_and_written_plain() {
     assert!(
         rules::new_ticket(&store(), &bad)
             .unwrap_err()
-            .contains("is a whole number")
+            .contains("in its `integer` field `rank`, which is no value of that type")
     );
     let good = with(request("y"), "rank", &["7"]);
-    assert_eq!(
-        rules::new_ticket(&store(), &good).unwrap().fields["rank"],
-        ["7"]
-    );
+    let made = rules::new_ticket(&store(), &good).unwrap();
+    assert_eq!(made.fields["rank"], ["7"]);
+    assert!(made.text.contains("\nrank = 7\n"), "{}", made.text);
 }
 
 #[test]

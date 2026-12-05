@@ -132,6 +132,7 @@ pub fn left_naming(store: &Store, heirs: &Heirs) -> Vec<Finding> {
             (!named.is_empty()).then(|| {
                 Finding {
                     row:     format!("ticket::{}", t.id),
+                    place:   None,
                     message: format!("names {}", named.join(", ")),
                 }
             })

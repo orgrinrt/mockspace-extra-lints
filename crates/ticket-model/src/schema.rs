@@ -3,47 +3,60 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! What the schema states of the four ticket namespaces, asked of the typed registry.
+//! The rows of the four ticket namespaces as the typed registry reads them.
 //!
-//! A field typed as a row of another namespace, `kind` as a `ticket_kind`, `needs` as `ticket[]`,
-//! `holds_back` as `ticket_kind[]`, a move's `to` as a `ticket_state`, names a row that exists. The
-//! registry checks that of every committed row; this module gathers the rows the store holds and the
-//! ones a maker is about to write into a registry of its own, typed by the pack's declarations, and
-//! hands that registry's text to the registry's check of references, so the makers refuse by the
-//! registry's own rules and in its words, and no second statement of a rule is kept here.
+//! The store's files are gathered through the registry's carrier of table files against the
+//! pack's declarations, read whole, and the registry is closed. Every check of a row is the
+//! registry's: a field's type, whether it is required, a second row of one id and a reference that
+//! points nowhere. This module keeps the rows of the four namespaces that passed, says each row the
+//! registry withheld with its reason, and puts every finding back on its row by its place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
 use mockspace_registry::{
+    Closed,
     Gathering,
-    Kind,
     Kinds,
     Layer,
     Origin,
+    Place,
+    Refusal,
     Registry,
-    Scalar,
+    RegistryFinding,
+    Table,
+    TextRow,
     TextView,
+    Unresolved,
+    Value,
+    link_target,
+    namespace_keys,
+    reverse_edges,
+    validate,
     validate_row_references,
 };
 
-use crate::model::{Fields, Move, Store};
+use crate::model::Fields;
 use crate::rules::Finding;
 
 /// The pack's declarations of the namespaces, the ones a consumer copies into its `mockspace.toml`.
 const DECLARED: &str = include_str!("../../../registry/namespaces.toml");
 
 /// The namespaces this crate holds the rows of.
-const HELD: [&str; 4] = ["ticket_state", "ticket_kind", "ticket", "ticket_move"];
+pub const HELD: [&str; 4] = ["ticket_state", "ticket_kind", "ticket", "ticket_move"];
 
 /// What a refusal of the declarations names them as.
 const LABEL: &str = "the pack's namespace declarations";
 
-/// The kinds `text` declares, read by the registry, or its first refusal.
-fn kinds_of(text: &str) -> Result<Kinds, String> {
+/// The pack's declarations, read whole by the registry, or its first refusal of them.
+///
+/// # Errors
+///
+/// When the declarations do not read, which a test of this crate holds against.
+pub fn declarations() -> Result<Kinds, String> {
     let (kinds, refused) = Kinds::from_layers(&[Layer {
         label: LABEL,
-        text,
+        text:  DECLARED,
     }]);
     match refused.first() {
         None => Ok(kinds),
@@ -51,242 +64,324 @@ fn kinds_of(text: &str) -> Result<Kinds, String> {
     }
 }
 
-/// The declaration of one field typed as a row of `target`, as a layer writes it.
-fn field_decl(name: &str, target: &str, list: bool) -> toml::Value {
-    let ty = if list { format!("{target}[]") } else { target.to_string() };
-    toml::Value::Table(toml::Table::from_iter([
-        ("name".to_string(), toml::Value::String(name.to_string())),
-        ("type".to_string(), toml::Value::String(ty)),
-    ]))
+/// The declarations, read once.
+pub(crate) fn declared() -> Result<&'static Kinds, String> {
+    static KINDS: OnceLock<Result<Kinds, String>> = OnceLock::new();
+    KINDS
+        .get_or_init(declarations)
+        .as_ref()
+        .map_err(Clone::clone)
 }
 
-/// The fields of `kind` typed as a row of one of the four namespaces.
-fn held_references(kind: &Kind) -> impl Iterator<Item = (&str, &str, bool)> {
-    kind.fields.iter().filter_map(|f| {
-        match &f.ty.scalar {
-            Scalar::Row(target) if HELD.contains(&target.as_str()) => {
-                Some((f.name.as_str(), target.as_str(), f.ty.list))
-            },
-            _ => None,
+/// One row of the four namespaces that passed every rule of the registry.
+pub(crate) struct Row {
+    pub namespace: String,
+    pub id:        String,
+    pub fields:    Fields,
+    pub place:     Place,
+}
+
+/// What one gather and close of the store's files gives.
+pub(crate) struct Read {
+    pub rows:     Vec<Row>,
+    /// Every finding about a row of the four namespaces, the registry's own and those of a
+    /// reference to a withheld row.
+    pub findings: Vec<Finding>,
+    /// Each row the registry withheld, by `namespace::id`, with the findings that say why.
+    pub withheld: BTreeMap<String, Vec<Finding>>,
+}
+
+/// A typed value as the list of text a reader of the store asks: a list its members, any other
+/// value one.
+fn texts(v: &Value<Unresolved>) -> Vec<String> {
+    match v.as_list() {
+        Some(items) => items.iter().map(|i| i.text()).collect(),
+        None => vec![v.text()],
+    }
+}
+
+/// The row a refusal is about, as its kind and key, where it is about one row: the refusal carries
+/// them and is matched on the registry's own enum.
+fn row_of(r: &Refusal) -> Option<(String, String)> {
+    match r {
+        Refusal::MalformedKey {
+            kind,
+            key,
+            ..
         }
-    })
+        | Refusal::UndeclaredField {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::DuplicateField {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::FoldedFieldWritten {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::WrongType {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::MissingField {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::NotInSet {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::OutOfBounds {
+            kind,
+            key,
+            ..
+        }
+        | Refusal::MalformedExpression {
+            kind,
+            key,
+            ..
+        } => Some((kind.clone(), key.clone())),
+        Refusal::DuplicateId {
+            id,
+            ..
+        }
+        | Refusal::IdIsABranch {
+            id,
+            ..
+        }
+        | Refusal::UnfoldableId {
+            id,
+            ..
+        } => Some((id.kind().to_string(), id.key().to_string())),
+        Refusal::MissingId {
+            kind,
+            ..
+        }
+        | Refusal::NotRows {
+            name: kind,
+            ..
+        } => Some((kind.clone(), String::new())),
+        _ => None,
+    }
 }
 
-/// The kinds of the four namespaces, each cut to its fields typed as a row of one of them: those
-/// are the references the rows of the store can settle, and a link to the canon is the canon's
-/// tool's to check. The pack's declarations are read by the registry whole, and the cut is a layer
-/// of their own names and types that the registry reads again, so every kind and type here is one
-/// the registry made.
+/// A finding of the registry as the pack's, on `row` and at the place the finding carries. Every
+/// finding of the registry, a refusal's and a reference's alike, is made a `Finding` here and
+/// nowhere else, and its sentence is kept whole.
+fn finding(f: RegistryFinding, row: String) -> Finding {
+    let place = f
+        .source
+        .as_ref()
+        .map(|s| Place::new(&s.display().to_string(), f.line.unwrap_or(0)));
+    Finding {
+        row,
+        message: f.message,
+        place,
+    }
+}
+
+/// `kind::key`, or the kind alone for a row with no key.
+fn qualified(kind: &str, key: &str) -> String {
+    if key.is_empty() { kind.to_string() } else { format!("{kind}::{key}") }
+}
+
+/// Gathers `files`, each a path and its text, through the registry's carrier against the pack's
+/// declarations, closes the registry, and reads the rows of the four namespaces from it.
 ///
 /// # Errors
 ///
-/// When the pack's declarations, or the cut of them, do not read, which a test of this crate holds
-/// against.
-pub fn declarations() -> Result<Kinds, String> {
-    let full = kinds_of(DECLARED)?;
-    let mut spaces = toml::value::Array::new();
-    for ns in HELD {
-        let kind = full
-            .get(ns)
-            .ok_or_else(|| format!("{LABEL} hold no `{ns}`"))?;
-        let fields: toml::value::Array = held_references(kind)
-            .map(|(name, target, list)| field_decl(name, target, list))
-            .collect();
-        spaces.push(toml::Value::Table(toml::Table::from_iter([
-            ("key".to_string(), toml::Value::String(ns.to_string())),
-            ("field".to_string(), toml::Value::Array(fields)),
-        ])));
+/// When the declarations do not read, or a file is no table file at all, which leaves no store to
+/// judge: the registry's sentence, with the file and the line it stopped at.
+pub(crate) fn read<'a>(
+    files: impl IntoIterator<Item = (&'a str, &'a str)>,
+) -> Result<Read, String> {
+    let kinds = declared()?;
+    let mut gathering = Registry::<Gathering>::new(kinds.clone());
+    for (path, text) in files {
+        gathering.gather(&Origin::Own, &Table, path, text.as_bytes());
     }
-    let layer = toml::Table::from_iter([(
-        "registry".to_string(),
-        toml::Value::Table(toml::Table::from_iter([(
-            "namespace".to_string(),
-            toml::Value::Array(spaces),
-        )])),
-    )]);
-    kinds_of(&layer.to_string())
-}
-
-/// The declarations, read once.
-fn declared() -> &'static Result<Kinds, String> {
-    static DECLARED_KINDS: OnceLock<Result<Kinds, String>> = OnceLock::new();
-    DECLARED_KINDS.get_or_init(declarations)
-}
-
-/// A row about to be written, in the namespace `namespace`, with its fields.
-#[derive(Debug, Clone)]
-pub struct Written {
-    pub namespace: &'static str,
-    pub id:        String,
-    pub fields:    Fields,
-}
-
-impl Written {
-    /// A ticket row.
-    pub fn ticket(id: &str, fields: &Fields) -> Self {
-        Written {
-            namespace: "ticket",
-            id:        id.to_string(),
-            fields:    fields.clone(),
-        }
-    }
-
-    /// A move row, its ticket and its state.
-    pub fn moved(m: &Move) -> Self {
-        Written {
-            namespace: "ticket_move",
-            id:        m.id.clone(),
-            fields:    Fields::from([
-                ("ticket".to_string(), vec![m.ticket.clone()]),
-                ("to".to_string(), vec![m.to.clone()]),
-            ]),
-        }
-    }
-}
-
-/// One row as a table file of its own, holding the fields its cut kind declares. A field with no
-/// text is left out, as an absent field; a list field is written as a list, and a field of one row
-/// as that row, or as every value written where it holds several, which the registry refuses by its
-/// type.
-fn table_text(kind: &Kind, id: &str, fields: &Fields) -> String {
-    let mut row = toml::Table::from_iter([("id".to_string(), toml::Value::String(id.to_string()))]);
-    for (name, _, list) in held_references(kind) {
-        let Some(values) = fields.get(name) else { continue };
-        if values.iter().all(|v| v.trim().is_empty()) {
-            continue;
-        }
-        let items = || values.iter().cloned().map(toml::Value::String).collect();
-        let value = match values.as_slice() {
-            [one] if !list => toml::Value::String(one.clone()),
-            _ => toml::Value::Array(items()),
-        };
-        row.insert(name.to_string(), value);
-    }
-    toml::Table::from_iter([(
-        kind.name.clone(),
-        toml::Value::Array(vec![toml::Value::Table(row)]),
-    )])
-    .to_string()
-}
-
-/// Every row of the store with `written` laid over them, by its qualified name.
-fn rows<'a>(
-    store: &'a Store,
-    written: &'a [Written],
-) -> BTreeMap<String, (&'a str, &'a str, Fields)> {
-    let mut rows: BTreeMap<String, (&str, &str, Fields)> = BTreeMap::new();
-    let mut put = |namespace: &'a str, id: &'a str, fields: Fields| {
-        rows.insert(format!("{namespace}::{id}"), (namespace, id, fields));
-    };
-    for s in store.states.values() {
-        put("ticket_state", &s.id, s.fields.clone());
-    }
-    for k in store.kinds.values() {
-        put("ticket_kind", &k.id, k.fields.clone());
-    }
-    for t in store.tickets.values() {
-        put("ticket", &t.id, t.fields.clone());
-    }
-    for m in &store.moves {
-        put("ticket_move", &m.id, Written::moved(m).fields);
-    }
-    for w in written {
-        put(w.namespace, &w.id, w.fields.clone());
-    }
-    rows
-}
-
-/// What the registry refuses of the rows and every reference among them that points nowhere, each
-/// as a `Finding` on the row its place names. Each row is gathered as a source of its own, named by
-/// its qualified name, so a finding is put back on its row by its place and never by reading its
-/// sentence.
-fn findings(store: &Store, written: &[Written]) -> Vec<Finding> {
-    let kinds = match declared() {
-        Ok(k) => k,
-        Err(e) => {
-            return vec![Finding {
-                row:     "registry".to_string(),
-                message: e.clone(),
-            }];
-        },
-    };
-    let mut registry = Registry::<Gathering>::new(kinds.clone());
-    for (qualified, (namespace, id, fields)) in rows(store, written) {
-        let Some(kind) = kinds.get(namespace) else { continue };
-        let text = table_text(kind, id, &fields);
-        registry.gather(
-            &Origin::Own,
-            &mockspace_registry::Table,
-            &qualified,
-            text.as_bytes(),
-        );
-    }
-    let closed = registry.close();
-    let mut out: Vec<Finding> = closed
+    let closed = gathering.close();
+    if let Some(r) = closed
         .refusals()
         .iter()
-        .map(|r| {
-            Finding {
-                row:     r
-                    .place()
-                    .map_or_else(|| "registry".to_string(), |p| p.file().to_string()),
-                message: r.detail(),
-            }
-        })
-        .collect();
-    out.extend(
-        validate_row_references(&TextView::of(&closed), closed.kinds())
-            .into_iter()
-            .map(|f| {
-                let row = f
-                    .source
-                    .as_ref()
-                    .map_or_else(|| "registry".to_string(), |s| s.display().to_string());
-                let message = f
-                    .message
-                    .strip_prefix(&format!("{row}: "))
-                    .map_or_else(|| f.message.clone(), str::to_string);
-                Finding {
-                    row,
-                    message,
+        .find(|r| r.kind() == "unreadable-source")
+    {
+        return Err(r.to_string());
+    }
+    Ok(of_closed(&closed, kinds))
+}
+
+/// The rows, the findings and the withheld rows of a closed registry.
+fn of_closed(closed: &Registry<Closed>, kinds: &Kinds) -> Read {
+    let held = |kind: &str| HELD.contains(&kind);
+    let mut findings = Vec::new();
+    let mut withheld: BTreeMap<String, Vec<Finding>> = BTreeMap::new();
+    for (r, f) in closed.refusals().iter().zip(validate(closed)) {
+        let Some((kind, key)) = row_of(r).filter(|(k, _)| held(k)) else { continue };
+        let f = finding(f, qualified(&kind, &key));
+        if closed
+            .withheld()
+            .any(|w| *w.origin() == Origin::Own && w.kind() == kind && w.key() == key)
+        {
+            withheld.entry(f.row.clone()).or_default().push(f.clone());
+        }
+        findings.push(f);
+    }
+
+    let mut rows = Vec::new();
+    let mut by_place: BTreeMap<(String, u32), String> = BTreeMap::new();
+    for r in closed.rows() {
+        let id = r.id();
+        if *id.origin() != Origin::Own || !held(id.kind()) {
+            continue;
+        }
+        by_place.insert(
+            (r.place().file().to_string(), r.place().line()),
+            qualified(id.kind(), id.key()),
+        );
+        rows.push(Row {
+            namespace: id.kind().to_string(),
+            id:        id.key().to_string(),
+            fields:    r
+                .fields()
+                .iter()
+                .map(|(name, v)| (name.clone(), texts(v)))
+                .collect(),
+            place:     r.place().clone(),
+        });
+    }
+
+    let view = view_of(closed, kinds, &withheld);
+    for f in validate_row_references(&view, kinds) {
+        let at = (
+            f.source
+                .as_ref()
+                .map(|s| s.display().to_string())
+                .unwrap_or_default(),
+            f.line.unwrap_or(0),
+        );
+        if let Some(row) = by_place.get(&at) {
+            findings.push(finding(f, row.clone()));
+        }
+    }
+    findings.extend(withheld_references(&view, kinds, &withheld, &by_place));
+    Read {
+        rows,
+        findings,
+        withheld,
+    }
+}
+
+/// The closed registry as text, with a stand-in for each withheld row of the four namespaces, which
+/// is said as withheld rather than as missing, and for each row of another kind a row of the four
+/// links to: those rows are read and judged by the gate of the project, against its own declarations
+/// of them, and are no part of what this crate holds.
+fn view_of(
+    closed: &Registry<Closed>,
+    kinds: &Kinds,
+    withheld: &BTreeMap<String, Vec<Finding>>,
+) -> TextView {
+    let mut view = TextView::of(closed);
+    let stand_in = |view: &mut TextView, kind: &str, key: &str| {
+        view.insert(TextRow {
+            kind: kind.to_string(),
+            key: key.to_string(),
+            ..TextRow::default()
+        });
+    };
+    for w in closed.withheld() {
+        if *w.origin() == Origin::Own && withheld.contains_key(&qualified(w.kind(), w.key())) {
+            stand_in(&mut view, w.kind(), w.key());
+        }
+    }
+    let keys = namespace_keys(kinds);
+    let mut others: BTreeSet<(String, String)> = BTreeSet::new();
+    for r in closed.rows() {
+        if !HELD.contains(&r.id().kind()) {
+            continue;
+        }
+        for v in r.fields().values() {
+            let items = v.as_list().map_or_else(|| vec![v], |l| l.iter().collect());
+            for item in items {
+                let Value::Ref(text) = item else { continue };
+                if let Some((kind, key)) = link_target(text, &keys)
+                    && !HELD.contains(&kind.as_str())
+                {
+                    others.insert((kind, key.to_string()));
                 }
-            }),
-    );
+            }
+        }
+    }
+    for (kind, key) in others {
+        if view.get(&qualified(&kind, &key)).is_none() {
+            stand_in(&mut view, &kind, &key);
+        }
+    }
+    view
+}
+
+/// A finding on each row of the four namespaces that references a withheld row, naming the row and
+/// the registry's reason for withholding it.
+fn withheld_references(
+    view: &TextView,
+    kinds: &Kinds,
+    withheld: &BTreeMap<String, Vec<Finding>>,
+    by_place: &BTreeMap<(String, u32), String>,
+) -> Vec<Finding> {
+    let places: BTreeMap<&str, (&str, u32)> = by_place
+        .iter()
+        .map(|((file, line), row)| (row.as_str(), (file.as_str(), *line)))
+        .collect();
+    let edges = reverse_edges(view, kinds);
+    let mut out = Vec::new();
+    for (target, reasons) in withheld {
+        for citing in edges.get(target).into_iter().flatten() {
+            let Some((file, line)) = places.get(citing.as_str()) else { continue };
+            let why: Vec<&str> = reasons.iter().map(|r| r.message.as_str()).collect();
+            out.push(Finding {
+                row:     citing.clone(),
+                message: format!(
+                    "`{citing}` references `{target}`, which the registry withholds: {}",
+                    why.join("; ")
+                ),
+                place:   Some(Place::new(file, *line)),
+            });
+        }
+    }
     out
 }
 
-/// Every reference of the committed rows that points nowhere, for `check_store`.
-pub fn check(store: &Store) -> Vec<Finding> {
-    findings(store, &[])
-}
-
-/// Whether the rows about to be written, laid over the store, point only at rows that exist.
+/// Whether writing `text` to `path`, a file of the store or a new one, may stand: the store's files
+/// with it are gathered and closed again, and a finding the store did not already raise as often is
+/// the write's.
 ///
 /// # Errors
 ///
-/// The registry's sentence for the first reference of a written row that points nowhere.
-pub fn refuse(store: &Store, written: &[Written]) -> Result<(), String> {
-    let mine: Vec<String> = written
-        .iter()
-        .map(|w| format!("{}::{}", w.namespace, w.id))
-        .collect();
-    match findings(store, written)
-        .into_iter()
-        .find(|f| f.row == "registry" || mine.contains(&f.row))
-    {
-        Some(f) => Err(f.message),
-        None => Ok(()),
+/// The sentence of the first finding the write raises, a finding of the written file first.
+pub fn refuse(store: &crate::model::Store, path: &str, text: &str) -> Result<(), String> {
+    let after = store.with_text(path, text)?;
+    let mut before: BTreeMap<&str, usize> = BTreeMap::new();
+    for f in &store.refused {
+        *before.entry(f.message.as_str()).or_default() += 1;
     }
-}
-
-/// Whether the ticket `id`, as the store holds it, points only at rows that exist.
-///
-/// # Errors
-///
-/// The registry's sentence for the first of its references that points nowhere.
-pub fn refuse_ticket(store: &Store, id: &str) -> Result<(), String> {
-    match store.tickets.get(id) {
-        Some(t) => refuse(store, &[Written::ticket(id, &t.fields)]),
-        None => Err(format!("`{id}` is no ticket")),
+    let mut new = Vec::new();
+    for f in &after.refused {
+        match before.get_mut(f.message.as_str()) {
+            Some(n) if *n > 0 => *n -= 1,
+            _ => new.push(f),
+        }
+    }
+    let in_written = |f: &&&Finding| f.place.as_ref().is_some_and(|p| p.file() == path);
+    match new.iter().find(in_written).or_else(|| new.first()) {
+        Some(f) => Err(f.message.clone()),
+        None => Ok(()),
     }
 }

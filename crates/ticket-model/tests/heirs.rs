@@ -46,7 +46,13 @@ fn a_repointed_list_is_deduplicated_keeping_the_first() {
 
 #[test]
 fn a_bare_id_in_tenets_is_replaced_too() {
-    let t = only("title = \"t\"\ntenets = [\"old\"]");
+    // `tenets` is no field the declarations give a ticket, so the registry withholds a row writing it;
+    // `repoint` is a function of a ticket and is asked of one made here
+    let t = mockspace_extra_ticket_model::Ticket {
+        id:     "a".into(),
+        fields: [("tenets".to_string(), vec!["old".to_string()])].into(),
+        file:   "items/a.toml".into(),
+    };
     let r = heirs::repoint(&t, &heirs_of(&[("old", &["new"])]));
     assert_eq!(r.tenets, ["new"]);
 }

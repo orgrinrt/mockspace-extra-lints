@@ -28,6 +28,12 @@ pub fn shipped_registry() -> PathBuf {
     repo_root().join("registry")
 }
 
+/// A ticket the registry withholds, its rank no whole number, with its first move.
+pub const WITHHELD: &str = "[[ticket]]\nid = \"withheld\"\ntitle = \"Withheld\"\nkind = \"task\"\nrank = \"soon\"\n\n[[ticket_move]]\nid = \"m_withheld\"\nticket = \"withheld\"\nto = \"backlog\"\nby = \"tester\"\nat = \"2026-10-23T09:00:00Z\"\n";
+
+/// The line a tool says of `WITHHELD`, in the registry's words.
+pub const WITHHELD_SAID: &str = "`ticket::withheld` is withheld by the registry: `ticket::withheld` holds `\"soon\"` in its `integer` field `rank`, which is no value of that type";
+
 /// A temporary registry, removed when it goes out of scope.
 pub struct Scratch {
     /// The mock directory the registry sits in, as a tool is handed it.
@@ -70,6 +76,11 @@ impl Scratch {
             .open(path)
             .expect("a file");
         writeln!(f, "{text}").expect("written");
+    }
+
+    /// Writes `ticket::withheld`, which the registry withholds, its rank no whole number.
+    pub fn withhold(&self) {
+        self.append("ticket/items/withheld.toml", WITHHELD);
     }
 
     /// The text of a file of the scratch.

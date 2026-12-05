@@ -54,8 +54,8 @@ impl Tool for TicketAdd {
         if let Err(e) = tickets::refs::Known::of(ctx.registry).refuse(&request.fields) {
             return ToolReport::inconclusive(e);
         }
-        match tickets::write::add(&tickets::registry_dir(ctx.mock_dir), &request) {
-            Ok(_) => ToolReport::reported("", 1),
+        match tickets::write::add_said(&tickets::registry_dir(ctx.mock_dir), &request) {
+            Ok((_, said)) => ToolReport::reported(tickets::said_lines(&said), 1),
             Err(e) => ToolReport::inconclusive(e),
         }
     }
@@ -163,6 +163,31 @@ mod tests {
         let r = run(&s, &with(&["Plant", "--needs", "nothing_here"]));
         assert!(matches!(r.outcome, Outcome::Inconclusive { .. }));
         assert!(load(&registry_dir(&s.mock)).unwrap().tickets.is_empty());
+    }
+
+    #[test]
+    fn a_withheld_ticket_is_said_on_success_and_a_need_of_it_is_refused_with_why() {
+        // Mutation: the tool reads the store and says nothing of a row the registry withheld.
+        let s = Scratch::new();
+        s.withhold();
+        let r = run(&s, &with(&["Plant"]));
+        assert!(
+            matches!(r.outcome, Outcome::Clean { .. }),
+            "{:?}",
+            r.outcome
+        );
+        assert_eq!(r.output, format!("{}\n", tickets::testkit::WITHHELD_SAID));
+        match run(&s, &with(&["Sow", "--needs", "withheld"])).outcome {
+            Outcome::Inconclusive {
+                ref reason,
+            } => {
+                assert!(
+                    reason.starts_with("`ticket::sow` references `ticket::withheld`, which the registry withholds: "),
+                    "{reason}"
+                )
+            },
+            ref o => panic!("{o:?}"),
+        }
     }
 
     #[test]

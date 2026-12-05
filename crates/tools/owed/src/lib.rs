@@ -161,6 +161,12 @@ impl Owed {
             Ok(s) => s,
             Err(e) => return ToolReport::inconclusive(e),
         };
+        // a ticket the registry withholds is said before the answer, never left out without a word
+        let said = tickets::said_lines(&store.withheld_lines());
+        let saying = |mut r: ToolReport| {
+            r.output.insert_str(0, &said);
+            r
+        };
         let wanted = |rel: &str| args.only.is_empty() || args.only.iter().any(|p| glob(p, rel));
         let mut files = Vec::new();
         let mut candidates = Vec::new();
@@ -171,7 +177,9 @@ impl Owed {
         for s in fixme_markers::sources(&view, ctx.repo_root, &layout) {
             let name = s.rel.rsplit('/').next().unwrap_or(&s.rel);
             if s.scope == Scope::Record {
-                if layout.under_mock(&s.rel).is_some_and(|m| m.starts_with("research/"))
+                if layout
+                    .under_mock(&s.rel)
+                    .is_some_and(|m| m.starts_with("research/"))
                     && name.starts_with("CANDIDATE")
                     && name.ends_with(".md")
                 {
@@ -220,14 +228,22 @@ impl Owed {
             full:           args.only.is_empty(),
         });
         if plan.is_empty() {
-            return ToolReport::reported("", examined);
+            return saying(ToolReport::reported("", examined));
         }
         if args.dry {
-            return ToolReport::reported(describe(&plan, &files), examined);
+            return saying(ToolReport::reported(describe(&plan, &files), examined));
         }
         let at = tickets::time::format_utc(tickets::time::now_secs());
-        match apply::apply(ctx.repo_root, &registry, &store, &files, &plan, &self.holder, &at) {
-            Ok(d) => ToolReport::reported(summary(&d), examined),
+        match apply::apply(
+            ctx.repo_root,
+            &registry,
+            &store,
+            &files,
+            &plan,
+            &self.holder,
+            &at,
+        ) {
+            Ok(d) => saying(ToolReport::reported(summary(&d), examined)),
             Err(e) => ToolReport::inconclusive(e),
         }
     }
@@ -273,6 +289,8 @@ mockspace::lint_pack! {
 }
 
 #[cfg(test)]
+mod scope_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod scope_tests;
+mod withheld_tests;

@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! The references the schema states are checked by the registry's engine, over the pack's own
-//! declarations of the four namespaces, and nowhere a second time.
+//! The rows are checked by the typed registry, over the pack's own declarations read whole, and
+//! nowhere a second time.
 
 mod common;
 
@@ -16,44 +16,36 @@ use common::{open, store};
 use mockspace_extra_ticket_model::{Store, rules, schema};
 
 #[test]
-fn the_pack_s_declarations_give_every_typed_reference_of_the_four_namespaces() {
-    // Mutation: `declarations` keeps a field typed as a row of another namespace, or loses one of these.
+fn the_pack_s_declarations_are_read_whole_with_every_type_and_what_is_required() {
+    // Mutation: `declarations` cuts a kind to its references, or drops `required`.
     let declared = schema::declarations().expect("the pack's declarations read");
-    let fields = |key: &str| -> Vec<String> {
-        let mut f: Vec<String> = declared
-            .get(key)
-            .unwrap_or_else(|| panic!("`{key}` is declared"))
-            .fields
-            .iter()
-            .map(|f| f.name.clone())
-            .collect();
-        f.sort();
-        f
-    };
-    assert_eq!(fields("ticket"), [
-        "holds_back",
-        "kind",
-        "needs",
-        "part_of",
-        "superseded_by"
-    ]);
-    assert_eq!(fields("ticket_kind"), ["initial", "states"]);
-    assert_eq!(fields("ticket_move"), ["ticket", "to"]);
-    assert_eq!(fields("ticket_state"), Vec::<String>::new());
-    let shipped: Vec<&str> = declared.bare_roots().collect();
-    assert_eq!(
-        declared
-            .iter()
-            .filter(|k| !shipped.contains(&k.name.as_str()))
-            .count(),
-        4,
-        "no namespace beyond the four"
-    );
+    let ticket = declared.get("ticket").expect("`ticket` is declared");
+    let required: Vec<&str> = ticket
+        .fields
+        .iter()
+        .filter(|f| f.required)
+        .map(|f| f.name.as_str())
+        .collect();
+    assert_eq!(required, ["title", "kind"]);
+    for (key, field) in [
+        ("ticket", "rank"),
+        ("ticket", "related"),
+        ("ticket_state", "column"),
+        ("ticket_move", "at"),
+    ] {
+        assert!(
+            declared.get(key).and_then(|k| k.field(field)).is_some(),
+            "`{key}` declares `{field}`"
+        );
+    }
+    for key in schema::HELD {
+        assert!(declared.get(key).is_some(), "`{key}` is declared");
+    }
 }
 
 #[test]
 fn the_check_names_a_reference_of_each_typed_field_that_points_nowhere() {
-    // Mutation: `check_store` stops handing the engine the rows, so a hand edit passes.
+    // Mutation: `check_store` stops handing the registry the rows, so a hand edit passes.
     let s = store(&[
         open("a", "superseded_by = [\"gone\"]"),
         open("b", "part_of = \"gone\""),
@@ -78,10 +70,10 @@ fn the_check_names_a_reference_of_each_typed_field_that_points_nowhere() {
 
 #[test]
 fn the_check_names_a_kind_whose_initial_state_is_no_row() {
-    // Mutation: the kind rows are not handed to the engine as rows with fields.
+    // Mutation: the kind rows are not handed to the registry as rows with fields.
     let texts = [(
         "vocabulary.toml",
-        "[[ticket_state]]\nid = \"backlog\"\ncolumn = 1\n\n[[ticket_kind]]\nid = \"task\"\nstates = [\"backlog\"]\ninitial = \"todo\"\n",
+        "[[ticket_state]]\nid = \"backlog\"\ntitle = \"Backlog\"\nwhat = \"Not started.\"\ncolumn = 1\nneeds_holder = false\nneeds_met = false\nclosed = false\nsatisfies = false\n\n[[ticket_kind]]\nid = \"task\"\ntitle = \"Task\"\nwhat = \"Work.\"\nstates = [\"backlog\"]\ninitial = \"todo\"\n",
     )];
     let s = Store::from_texts(texts.iter().copied()).unwrap();
     let found = rules::check_store(&s);

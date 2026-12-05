@@ -28,7 +28,11 @@ fn repo(tickets: &[(&str, &[&str])]) -> PathBuf {
         std::fs::copy(Path::new(SHIPPED).join(f), dir.join(f)).unwrap();
     }
     for (id, needs) in tickets {
-        std::fs::write(dir.join("items").join(format!("{id}.toml")), ticket(id, needs)).unwrap();
+        std::fs::write(
+            dir.join("items").join(format!("{id}.toml")),
+            ticket(id, needs),
+        )
+        .unwrap();
     }
     d
 }
@@ -62,7 +66,11 @@ fn a_cycle_in_needs_under_another_mock_directory_is_found() {
     let d = repo(&[("chicken", &["egg"]), ("egg", &["chicken"])]);
     let found = check(&d);
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].message.contains("goes round"), "{}", found[0].message);
+    assert!(
+        found[0].message.contains("goes round"),
+        "{}",
+        found[0].message
+    );
 }
 
 #[test]
@@ -73,9 +81,48 @@ fn a_registry_read_through_the_view_holds_every_toml_file_under_it() {
     let texts = super::registry_texts(&reading.view(), &registry).unwrap();
     let mut names: Vec<String> = texts
         .iter()
-        .map(|(p, _)| Path::new(p).file_name().unwrap().to_string_lossy().into_owned())
+        .map(|(p, _)| {
+            Path::new(p)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     names.sort();
     assert_eq!(names, ["chicken.toml", "kinds.toml", "states.toml"]);
     assert!(texts.iter().all(|(_, t)| !t.is_empty()));
+}
+
+#[test]
+fn a_need_of_a_withheld_ticket_is_put_at_its_row_and_says_why() {
+    // Mutation: a finding is put at the registry's file and line 0, or the need is said as a ticket no
+    // row declares.
+    let d = repo(&[("egg", &["chicken"])]);
+    let items = d.join("linux/registry/ticket/items");
+    std::fs::write(
+        items.join("chicken.toml"),
+        "[[ticket]]\nid = \"chicken\"\ntitle = \"chicken\"\nkind = \"task\"\nrank = \"soon\"\n",
+    )
+    .unwrap();
+    let found = check(&d);
+    let egg = found
+        .iter()
+        .find(|e| e.path.as_deref().is_some_and(|p| p.ends_with("egg.toml")))
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(egg.line, 1, "{egg:?}");
+    assert!(
+        egg.message.starts_with("`ticket::egg` references `ticket::chicken`, which the registry withholds: `ticket::chicken` holds `\"soon\"`"),
+        "{}",
+        egg.message
+    );
+    assert!(
+        found.iter().any(|e| {
+            e.path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("chicken.toml"))
+                && e.message.contains("in its `integer` field `rank`")
+        }),
+        "{found:?}"
+    );
 }

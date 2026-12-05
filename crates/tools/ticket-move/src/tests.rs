@@ -399,3 +399,31 @@ fn a_link_that_a_rule_refuses_is_refused_and_nothing_is_written() {
     let store = load(&registry_dir(&s.mock)).unwrap();
     assert!(store.tickets["plant"].many("needs").is_empty());
 }
+
+#[test]
+fn a_move_beside_a_withheld_ticket_says_it_is_withheld_and_a_move_of_it_is_refused_with_why() {
+    // Mutation: the tool reads the store and says nothing of a row the registry withheld.
+    let s = Scratch::new();
+    s.add("Plant", &[]).unwrap();
+    s.withhold();
+    let at = ["--by", "tester", "--at", "2026-10-23T11:00:00Z"];
+    let r = run(&s, &[&["plant", "ready"][..], &at].concat());
+    assert!(
+        matches!(r.outcome, Outcome::Clean { .. }),
+        "{:?}",
+        r.outcome
+    );
+    assert_eq!(r.output, format!("{}\n", tickets::testkit::WITHHELD_SAID));
+    let held = run(&s, &[&["withheld", "ready"][..], &at].concat());
+    match held.outcome {
+        Outcome::Inconclusive {
+            ref reason,
+        } => {
+            assert!(
+                reason.contains("`ticket::withheld` is withheld by the registry"),
+                "{reason}"
+            )
+        },
+        ref o => panic!("{o:?}"),
+    }
+}

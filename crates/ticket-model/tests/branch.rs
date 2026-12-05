@@ -12,16 +12,24 @@ const VOCABULARY: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 1
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_kind]]
 id = "job"
 states = ["backlog"]
 initial = "backlog"
+title = "job"
+what = "job."
 "#;
 
 fn job(id: &str, branch: &str) -> String {
     format!(
-        "[[ticket]]\nid = \"{id}\"\nkind = \"job\"\nbranch = \"{branch}\"\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"backlog\"\nby = \"coord\"\nat = \"2026-10-28T10:00:00Z\"\n"
+        "[[ticket]]\nid = \"{id}\"\ntitle = \"{id}\"\nkind = \"job\"\nbranch = \"{branch}\"\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"backlog\"\nby = \"coord\"\nat = \"2026-10-28T10:00:00Z\"\n"
     )
 }
 
