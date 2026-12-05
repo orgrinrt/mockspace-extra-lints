@@ -94,11 +94,11 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
             "`{id}` is a ticket already; name another with `--id`"
         ));
     }
-    let mut fields = r.fields.clone();
-    fields.insert("title".to_string(), vec![r.title.clone()]);
-    fields.insert("kind".to_string(), vec![r.kind.clone()]);
+    let mut asked = r.fields.clone();
+    asked.insert("title".to_string(), vec![r.title.clone()]);
+    asked.insert("kind".to_string(), vec![r.kind.clone()]);
     let file = if r.file.is_empty() { format!("the ticket `{id}`") } else { r.file.clone() };
-    let ticket = crate::render::ticket(&id, &fields);
+    let ticket = crate::render::ticket(&id, &asked);
     // the kind, a field's type, the needs, the parent and the held kinds, by the registry's check of
     // the row as it is written
     let Some(kind) = store.kinds.get(&r.kind) else {
@@ -119,7 +119,17 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
     };
     // the ticket and its first move, the move's state among what the check names
     let text = format!("{ticket}\n{}", crate::render::moved(&first));
-    crate::schema::refuse(store, &file, &text)?;
+    let after = crate::schema::refuse_into(store, &file, &text)?;
+    // what the registry read back from the text is what is written: an integer as its number, an
+    // empty member left out, an expression as the registry spells it; the rules below judge the
+    // request as it was asked, so a value left out of the text is still refused where it was
+    let Some(written) = after.tickets.get(&id) else {
+        return Err(format!(
+            "`{id}` was let through and is not in the store it was written to"
+        ));
+    };
+    let written = written.fields.clone();
+    let fields = asked;
     crate::contracts::check_fields(&fields)?;
     crate::choice::check(
         fields.get(crate::choice::FIELD).map_or(&[], Vec::as_slice),
@@ -146,7 +156,7 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
     entry(store, kind, &fields, &needs, &first.to, &r.holder)?;
     Ok(NewTicket {
         id,
-        fields,
+        fields: written,
         first,
         text,
     })

@@ -166,6 +166,126 @@ mod tests {
     }
 
     #[test]
+    fn a_row_with_no_row_kept_for_it_is_said_on_success_and_a_need_of_a_key_that_is_no_name_is_refused()
+     {
+        // Mutation: a refusal of a row the registry gives no id to name it by is kept among the
+        // findings alone, so the tool says nothing of it and a need of it reads as a ticket never written.
+        for (n, (_, said)) in tickets::testkit::UNKEPT.iter().enumerate() {
+            let s = Scratch::new();
+            s.leave_unkept(n);
+            let r = run(&s, &with(&["Plant"]));
+            assert!(
+                matches!(r.outcome, Outcome::Clean { .. }),
+                "{n}: {:?}",
+                r.outcome
+            );
+            assert!(
+                r.output.contains("is withheld by the registry: ") && r.output.contains(said),
+                "{n}: {}",
+                r.output
+            );
+        }
+        let s = Scratch::new();
+        s.leave_unkept(1);
+        match run(&s, &with(&["Sow", "--needs", "A-B"])).outcome {
+            Outcome::Inconclusive {
+                ref reason,
+            } => {
+                assert!(
+                    reason.contains("`needs`") && reason.contains("is no value of that type"),
+                    "{reason}"
+                )
+            },
+            ref o => panic!("{o:?}"),
+        }
+    }
+
+    #[test]
+    fn an_empty_value_is_refused_where_it_was_refused_and_leaves_the_field_out_where_it_was_left_out()
+     {
+        // Mutation: an empty value is dropped from the row before any rule reads it, so `--rank ""`
+        // adds a ticket with no rank and `--choice ""` one with no choice.
+        for flag in ["--rank", "--priority", "--choice", "--id", "--kind", "--state"] {
+            let s = Scratch::new();
+            let r = run(&s, &with(&["Plant", flag, ""]));
+            assert!(
+                matches!(r.outcome, Outcome::Inconclusive { .. }),
+                "{flag}: {:?}",
+                r.outcome
+            );
+            assert!(
+                load(&registry_dir(&s.mock)).unwrap().tickets.is_empty(),
+                "{flag}: nothing is written"
+            );
+        }
+        // THE CONTROL: the flags of text and of lists leave the field out, as they did.
+        for (flag, field) in [
+            ("--what", "what"),
+            ("--part-of", "part_of"),
+            ("--shows", "shows"),
+            ("--branch", "branch"),
+            ("--brief", "brief"),
+            ("--session", "session"),
+            ("--set", "set"),
+            ("--needs", "needs"),
+            ("--superseded-by", "superseded_by"),
+            ("--related", "related"),
+            ("--contracts", "contracts"),
+            ("--repos", "repos"),
+            ("--preview", "preview"),
+            ("--tags", "tags"),
+            ("--options", "options"),
+        ] {
+            let s = Scratch::new();
+            let r = run(&s, &with(&["Plant", flag, ""]));
+            assert!(
+                matches!(r.outcome, Outcome::Clean { .. }),
+                "{flag}: {:?}",
+                r.outcome
+            );
+            let store = load(&registry_dir(&s.mock)).unwrap();
+            assert!(store.tickets["plant"].many(field).is_empty(), "{flag}");
+        }
+    }
+
+    #[test]
+    fn a_whole_number_asked_with_a_sign_or_zeros_is_held_as_it_is_written() {
+        // Mutation: the ticket's fields are the request's, and the file holds another number text.
+        let s = Scratch::new();
+        let r = run(&s, &with(&["Plant", "--rank", "+5", "--priority", "007"]));
+        assert!(
+            matches!(r.outcome, Outcome::Clean { .. }),
+            "{:?}",
+            r.outcome
+        );
+        let t = &load(&registry_dir(&s.mock)).unwrap().tickets["plant"];
+        assert_eq!((t.one("rank"), t.one("priority")), ("5", "7"));
+    }
+
+    #[test]
+    fn an_expression_for_a_value_a_rule_reads_is_refused_by_name() {
+        // Mutation: the text of the expression is read as the value, so `{{ 3 }}` is no rank and passes.
+        let s = Scratch::new();
+        for (flag, field) in
+            [("--rank", "rank"), ("--priority", "priority"), ("--part-of", "part_of")]
+        {
+            let r = run(&s, &with(&["Plant", flag, "{{ 3 }}"]));
+            match r.outcome {
+                Outcome::Inconclusive {
+                    ref reason,
+                } => {
+                    assert!(
+                        reason.contains(&format!("`{field}`")) && reason.contains("{{ 3 }}"),
+                        "{flag}: {reason}"
+                    )
+                },
+                ref o => panic!("{flag}: {o:?}"),
+            }
+        }
+        assert!(load(&registry_dir(&s.mock)).unwrap().tickets.is_empty());
+    }
+
+    #[test]
     fn a_withheld_ticket_is_said_on_success_and_a_need_of_it_is_refused_with_why() {
         // Mutation: the tool reads the store and says nothing of a row the registry withheld.
         let s = Scratch::new();

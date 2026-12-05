@@ -24,12 +24,24 @@ pub fn quote(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 || c == '\u{7f}' => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            },
             c => out.push(c),
         }
     }
     out.push('"');
     out
+}
+
+/// A field's key as a TOML key: bare where it is one, and quoted where it is not, so the registry
+/// reads the key as it was given and answers for an undeclared field by its name.
+pub fn key_text(key: &str) -> String {
+    let bare = !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+    if bare { key.to_string() } else { quote(key) }
 }
 
 /// One value as its declared scalar writes it: an integer or a boolean bare where the text is one,
@@ -47,13 +59,17 @@ fn value(scalar: &Scalar, text: &str) -> String {
 
 /// One field as the line it is written in, or nothing when it holds no value. A list type is written
 /// as a list; a field of one value with several is written as the list it holds, which the registry
-/// refuses by its type.
+/// refuses by its type. An empty member is no value and is left out, except where the field holds an
+/// integer or a boolean, whose empty text is written as the string it is, so the registry refuses it
+/// by its type and an empty rank is not read as no rank.
 fn line(key: &str, ty: Option<&Type>, values: &[String]) -> String {
-    let values: Vec<&String> = values.iter().filter(|v| !v.is_empty()).collect();
+    let scalar = ty.map_or(&Scalar::String, |t| &t.scalar);
+    let typed = matches!(scalar, Scalar::Integer | Scalar::Boolean);
+    let values: Vec<&String> = values.iter().filter(|v| typed || !v.is_empty()).collect();
     if values.is_empty() {
         return String::new();
     }
-    let scalar = ty.map_or(&Scalar::String, |t| &t.scalar);
+    let key = key_text(key);
     let list = ty.is_some_and(|t| t.list);
     let items: Vec<String> = values.iter().map(|v| value(scalar, v)).collect();
     match items.as_slice() {
