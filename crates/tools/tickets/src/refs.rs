@@ -15,10 +15,6 @@ use mockspace::RegistryView;
 use ticket_model::model::{Fields, Store};
 use ticket_model::rules::Finding;
 
-/// The links of a ticket that name a canon row: `related` entries as `tenet::<id>` or `subject::<id>`, and
-/// the `tenets` field, whose entries are `tenet::<id>` or a bare id.
-const TENET_FIELDS: [&str; 1] = ["tenets"];
-
 /// The tenet and subject ids the canon holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Known {
@@ -52,14 +48,6 @@ impl Known {
             };
             if bad {
                 out.push(entry.clone());
-            }
-        }
-        for field in TENET_FIELDS {
-            for entry in fields.get(field).into_iter().flatten() {
-                let id = entry.strip_prefix("tenet::").unwrap_or(entry);
-                if !self.tenets.contains(id) {
-                    out.push(entry.clone());
-                }
             }
         }
         out
