@@ -35,10 +35,8 @@ pub fn repoint_superseded(
             continue;
         }
         let mut links = Fields::new();
-        for (field, values) in [("related", r.related), ("tenets", r.tenets)] {
-            if !t.many(field).is_empty() {
-                links.insert(field.to_string(), values);
-            }
+        if !t.many("related").is_empty() {
+            links.insert("related".to_string(), r.related);
         }
         let request = MoveRequest {
             ticket: t.id.clone(),

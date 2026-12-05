@@ -13,12 +13,21 @@ const STATES: &str = r#"
 id = "waiting"
 column = 1
 needs_holder = true
+title = "waiting"
+what = "waiting."
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "done"
 column = 2
 closed = true
 satisfies = true
+title = "done"
+what = "done."
+needs_holder = false
+needs_met = false
 "#;
 
 const KINDS: &str = r#"
@@ -28,6 +37,8 @@ states = ["waiting", "done"]
 initial = "waiting"
 satisfied_by = ["answer", "picks"]
 view = "question"
+title = "question"
+what = "question."
 "#;
 
 const TICKET: &str = r#"
@@ -101,33 +112,67 @@ fn the_newest_move_wins_whatever_order_the_files_come_in() {
 }
 
 #[test]
-fn an_id_held_twice_a_row_with_no_id_and_a_text_that_is_not_toml_are_refused_by_name() {
-    let twice = store(&[("a.toml", TICKET), ("b.toml", TICKET)]).unwrap_err();
-    assert!(twice.contains("`ticket::dig` is declared twice"), "{twice}");
-    let none = store(&[("c.toml", "[[ticket_move]]\nticket = \"dig\"\n")]).unwrap_err();
+fn an_id_held_twice_and_a_row_with_no_id_are_withheld_by_the_registry_and_a_text_that_is_not_toml_refused()
+ {
+    // Mutation: the store reads its own copy of a row beside the registry, keeping the first of two.
+    let twice = store(&[("a.toml", TICKET), ("b.toml", TICKET)]).unwrap();
     assert!(
-        none.contains("a `ticket_move` row in c.toml has no id"),
-        "{none}"
+        !twice.tickets.contains_key("dig"),
+        "a row of one id read twice gives no row"
+    );
+    let why = &twice.withheld["ticket::dig"];
+    assert!(
+        why[0]
+            .message
+            .contains("`ticket::dig` is read more than once"),
+        "{why:?}"
+    );
+    let none = store(&[("c.toml", "[[ticket_move]]\nticket = \"dig\"\n")]).unwrap();
+    assert!(
+        rules::check_store(&none).iter().any(|f| {
+            f.row == "ticket_move" && f.place.as_ref().is_some_and(|p| p.file() == "c.toml")
+        }),
+        "{:?}",
+        rules::check_store(&none)
+    );
+    assert!(
+        none.withheld_lines().iter().any(|l| {
+            l.starts_with("`ticket_move at c.toml:1` is withheld by the registry: ")
+                && l.contains("has no `id`")
+        }),
+        "a row with no id is said as withheld beside every answer: {:?}",
+        none.withheld_lines()
     );
     let broken = store(&[("d.toml", "[[ticket]\n")]).unwrap_err();
-    assert!(broken.starts_with("cannot parse d.toml"), "{broken}");
+    assert!(broken.starts_with("d.toml:"), "{broken}");
 }
 
 #[test]
-fn a_state_whose_column_is_no_whole_number_or_is_missing_is_refused_by_name() {
-    for (column, said) in
-        [("column = \"left\"\n", "left"), ("column = 1.5\n", "1.5"), ("", "no column")]
-    {
-        let text = format!("[[ticket_state]]\nid = \"waiting\"\n{column}needs_holder = true\n");
-        let err = store(&[("ticket/states.toml", &text)]).unwrap_err();
+fn a_state_whose_column_is_no_whole_number_or_is_missing_is_withheld_by_name() {
+    // Mutation: a column that does not read is read as a place on the board.
+    let whole = "id = \"waiting\"\ntitle = \"Waiting\"\nwhat = \"On an answer.\"\nneeds_holder = true\nneeds_met = false\nclosed = false\nsatisfies = false\n";
+    for (column, said) in [
+        (
+            "column = \"left\"\n",
+            "holds `\"left\"` in its `integer` field `column`",
+        ),
+        ("column = 1.5\n", "in its `integer` field `column`"),
+        ("", "leaves out its required field `column`"),
+    ] {
+        let text = format!("[[ticket_state]]\n{whole}{column}");
+        let s = store(&[("ticket/states.toml", &text)]).unwrap();
+        assert!(s.states.is_empty(), "{column}: {s:?}");
+        let why = &s.withheld["ticket_state::waiting"];
         assert!(
-            err.contains("`ticket_state::waiting`") && err.contains("column") && err.contains(said),
-            "{err}"
+            why.iter().any(|f| {
+                f.message.starts_with("`ticket_state::waiting`") && f.message.contains(said)
+            }),
+            "{column}: {why:?}"
         );
     }
-    let ok = "[[ticket_state]]\nid = \"waiting\"\ncolumn = -3\n";
+    let ok = format!("[[ticket_state]]\n{whole}column = -3\n");
     assert_eq!(
-        store(&[("ticket/states.toml", ok)]).unwrap().states["waiting"].column,
+        store(&[("ticket/states.toml", &ok)]).unwrap().states["waiting"].column,
         -3
     );
 }

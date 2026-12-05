@@ -73,7 +73,7 @@ fn a_link_to_a_tenet_or_subject_no_row_carries_is_refused_by_name_and_a_real_one
 }
 
 #[test]
-fn rows_of_other_namespaces_and_the_tenets_field_are_judged_each_by_its_own_kind() {
+fn rows_of_other_namespaces_are_judged_each_by_its_own_kind() {
     let known = Known::of(&canon());
     // another ticket, a design: not the canon's to say
     assert!(
@@ -86,12 +86,15 @@ fn rows_of_other_namespaces_and_the_tenets_field_are_judged_each_by_its_own_kind
     );
     assert!(
         known
-            .refuse(&fields("tenets", &["real", "tenet::real"]))
+            .refuse(&fields("related", &["tenet::real", "subject::engine"]))
             .is_ok()
     );
-    assert!(known.refuse(&fields("tenets", &["nothing"])).is_err());
+    assert!(
+        known
+            .refuse(&fields("related", &["tenet::nothing"]))
+            .is_err()
+    );
     // a subject slug is no tenet
-    assert!(known.refuse(&fields("tenets", &["engine"])).is_err());
     assert!(
         known
             .refuse(&fields("related", &["tenet::engine"]))

@@ -7,9 +7,10 @@
 //! whether it is core there, naming the row it replaces.
 
 use planning::Plan;
+use ticket_model::render::quote;
 
 use crate::ids::move_id;
-use crate::write::{MemberWrite, MoveRequest, quote};
+use crate::write::{MemberWrite, MoveRequest};
 
 /// The text of the member row the request writes, to append to the ticket's file.
 ///

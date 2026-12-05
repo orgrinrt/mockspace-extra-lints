@@ -12,48 +12,81 @@ const VOCABULARY: &str = r#"
 [[ticket_state]]
 id = "backlog"
 column = 1
+title = "backlog"
+what = "backlog."
+needs_holder = false
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "doing"
 column = 2
 needs_holder = true
+title = "doing"
+what = "doing."
+needs_met = false
+closed = false
+satisfies = false
 
 [[ticket_state]]
 id = "done"
 column = 3
 closed = true
 satisfies = true
+title = "done"
+what = "done."
+needs_holder = false
+needs_met = false
 
 [[ticket_state]]
 id = "dropped"
 column = 4
 closed = true
+title = "dropped"
+what = "dropped."
+needs_holder = false
+needs_met = false
+satisfies = false
 
 [[ticket_state]]
 id = "set_aside"
 column = 5
 closed = true
+title = "set_aside"
+what = "set_aside."
+needs_holder = false
+needs_met = false
+satisfies = false
 
 [[ticket_kind]]
 id = "task"
 states = ["backlog", "doing", "done", "dropped"]
 initial = "backlog"
+title = "task"
+what = "task."
 
 [[ticket_kind]]
 id = "question"
 states = ["backlog", "done", "dropped"]
 initial = "backlog"
 satisfied_by = ["answer"]
+title = "question"
+what = "question."
 
 [[ticket_kind]]
 id = "twice"
 states = ["backlog", "dropped", "set_aside"]
 initial = "backlog"
+title = "twice"
+what = "twice."
 
 [[ticket_kind]]
 id = "never"
 states = ["backlog", "done"]
 initial = "backlog"
+title = "never"
+what = "never."
 "#;
 
 /// A tree that once held the names it is given and holds nothing else of them.
@@ -90,10 +123,15 @@ fn task(id: &'static str, lines: &'static str) -> T {
 fn store(rows: &[T]) -> Store {
     let mut texts = vec![("vocabulary.toml".to_string(), VOCABULARY.to_string())];
     for T(id, kind, lines, to, holder) in rows {
+        let title = if lines.contains("title =") {
+            String::new()
+        } else {
+            format!("title = \"{id}\"\n")
+        };
         texts.push((
             format!("items/{id}.toml"),
             format!(
-                "[[ticket]]\nid = \"{id}\"\nkind = \"{kind}\"\n{lines}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"{to}\"\nholder = \"{holder}\"\nby = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
+                "[[ticket]]\nid = \"{id}\"\n{title}kind = \"{kind}\"\n{lines}\n\n[[ticket_move]]\nid = \"m_{id}\"\nticket = \"{id}\"\nto = \"{to}\"\nholder = \"{holder}\"\nby = \"coord\"\nat = \"2026-11-02T10:00:00Z\"\n"
             ),
         ));
     }

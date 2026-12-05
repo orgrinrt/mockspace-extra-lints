@@ -21,6 +21,7 @@ pub const FACTS: [(&str, &str); 3] =
 fn finding(row: &Row, message: String) -> Finding {
     Finding {
         row: row.address(),
+        place: None,
         message,
     }
 }
@@ -129,7 +130,7 @@ pub fn check_spans(plan: &Plan) -> Vec<Finding> {
                 if !has("owner") {
                     out.push(finding(
                         r,
-                        "an epoch names its coordinator, in `owner`".to_string(),
+                        "an epoch names whoever runs it, in `owner`".to_string(),
                     ));
                 }
                 if has("after") || has("until") {

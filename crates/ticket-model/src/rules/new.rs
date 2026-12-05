@@ -9,8 +9,7 @@
 use mockspace_registry::is_valid_slug;
 
 use super::{branch_holder, branch_taken, entry};
-use crate::model::{Fields, Move, Store, parse_rank};
-use crate::schema::Written;
+use crate::model::{Fields, Move, Store};
 
 /// The longest id made from a title; a longer title is cut at a word.
 const MAX_ID: usize = 60;
@@ -52,20 +51,30 @@ pub struct NewRequest {
     pub move_id: String,
     pub why:     String,
     pub fields:  Fields,
+    /// The file the ticket is to be written to, which a finding about it names; empty names it as
+    /// the ticket being added.
+    pub file:    String,
 }
 
-/// A ticket a request made: its id, its fields with the title and the kind among them, and its first
-/// move.
+/// A ticket a request made: its id, its fields with the title and the kind among them, its first
+/// move, and the text of its two rows, which is what the registry checked and what is written.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NewTicket {
     pub id:     String,
     pub fields: Fields,
     pub first:  Move,
+    pub text:   String,
 }
 
-/// The ticket a request makes, or the sentence that refuses it: the id is a slug no ticket holds, the kind
-/// exists, a rank or a priority is a whole number, `needs` and `part_of` name tickets that exist, the
-/// branch is no other ticket's, and `entry` accepts the first state. Nothing is written.
+/// The id a request makes: the one it names, or a slug of its title.
+pub fn ticket_id(r: &NewRequest) -> String {
+    r.id.clone().unwrap_or_else(|| slugify(&r.title))
+}
+
+/// The ticket a request makes, or the sentence that refuses it: the id is a slug no ticket holds, the
+/// registry takes the rows as they are written, every field of its declared type and every reference
+/// naming a row, the branch is no other ticket's, and `entry` accepts the first state. Nothing is
+/// written.
 ///
 /// # Errors
 ///
@@ -74,7 +83,7 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
     if r.title.trim().is_empty() {
         return Err("a ticket needs a title".to_string());
     }
-    let id = r.id.clone().unwrap_or_else(|| slugify(&r.title));
+    let id = ticket_id(r);
     if !is_valid_slug(&id) {
         return Err(format!(
             "`{id}` is not a slug: lowercase letters, digits and underscores, starting with a letter"
@@ -85,21 +94,15 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
             "`{id}` is a ticket already; name another with `--id`"
         ));
     }
-    let mut fields = r.fields.clone();
-    fields.insert("title".to_string(), vec![r.title.clone()]);
-    fields.insert("kind".to_string(), vec![r.kind.clone()]);
-    // a rank and a priority are whole numbers, read the way the board reads them, and written plain
-    for key in ["rank", "priority"] {
-        if let Some(values) = fields.get(key) {
-            let text = values.first().map_or("", String::as_str);
-            let n = parse_rank(text)
-                .ok_or_else(|| format!("`{key}` is a whole number, and `{text}` is not one"))?;
-            fields.insert(key.to_string(), vec![n.to_string()]);
-        }
-    }
-    // the kind, the needs, the parent and the held kinds name rows, by the engine's check
-    crate::schema::refuse(store, &[Written::ticket(&id, &fields)])?;
+    let mut asked = r.fields.clone();
+    asked.insert("title".to_string(), vec![r.title.clone()]);
+    asked.insert("kind".to_string(), vec![r.kind.clone()]);
+    let file = if r.file.is_empty() { format!("the ticket `{id}`") } else { r.file.clone() };
+    let ticket = crate::render::ticket(&id, &asked);
+    // the kind, a field's type, the needs, the parent and the held kinds, by the registry's check of
+    // the row as it is written
     let Some(kind) = store.kinds.get(&r.kind) else {
+        crate::schema::refuse(store, &file, &ticket)?;
         return Err(format!("`{}` was let through with no kind row", r.kind));
     };
     let to = r.state.clone().unwrap_or_else(|| kind.initial.clone());
@@ -114,24 +117,32 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
         answer: String::new(),
         picks: Vec::new(),
     };
-    // the first move's state names a row, by the same check, with the ticket it moves beside it
-    crate::schema::refuse(store, &[
-        Written::ticket(&id, &fields),
-        Written::moved(&first),
-    ])?;
+    // the ticket and its first move, the move's state among what the check names
+    let text = format!("{ticket}\n{}", crate::render::moved(&first));
+    let after = crate::schema::refuse_into(store, &file, &text)?;
+    // what the registry read back from the text is what is written: an integer as its number, an
+    // empty member left out, an expression as the registry spells it; the rules below judge the
+    // request as it was asked, so a value left out of the text is still refused where it was
+    let Some(written) = after.tickets.get(&id) else {
+        return Err(format!(
+            "`{id}` was let through and is not in the store it was written to"
+        ));
+    };
+    let written = written.fields.clone();
+    let fields = asked;
     crate::contracts::check_fields(&fields)?;
     crate::choice::check(
         fields.get(crate::choice::FIELD).map_or(&[], Vec::as_slice),
         fields.get(crate::options::FIELD).map_or(&[], Vec::as_slice),
     )?;
-    let set = fields
+    let in_set = fields
         .get("set")
         .and_then(|s| s.first())
         .map_or("", String::as_str);
     if let Some(other) = fields
         .get("branch")
         .and_then(|b| b.first())
-        .and_then(|b| branch_holder(store, b, &id, set))
+        .and_then(|b| branch_holder(store, b, &id, in_set))
     {
         return Err(branch_taken(&fields["branch"][0], &other.id));
     }
@@ -145,7 +156,8 @@ pub fn new_ticket(store: &Store, r: &NewRequest) -> Result<NewTicket, String> {
     entry(store, kind, &fields, &needs, &first.to, &r.holder)?;
     Ok(NewTicket {
         id,
-        fields,
+        fields: written,
         first,
+        text,
     })
 }

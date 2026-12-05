@@ -24,13 +24,15 @@ const TABLES: &str = "[lints.a-retired-word-stays-out]\ncontent_dirs = \"packs\"
                       [tools.canon]\ncontent_dirs = [\"packs\"]\n\n\
                       [tools.owed]\nholder = \"coord\"\ncontent_dirs = [\"packs\"]\n";
 
-/// A tenet that rules out `phlogiston`, and the subject it is about.
+/// A tenet that rules out `phlogiston`, and the subject it is about. The tenet carries every field
+/// its kind requires, since the registry holds back a row that lacks one.
 fn fire(root: &Path) {
     write(
         root,
         "linux/registry/tenet/fire.toml",
         "[[subject]]\nid = \"fire\"\nwhat = \"What burns and how.\"\n\n\
          [[tenet]]\nid = \"burning_is_oxidation\"\nwhat = \"Burning is oxidation.\"\n\
+         provenance = [\"linux/registry/tenet/fire.toml\"]\n\
          subject = \"fire\"\nstanding = \"ratified\"\nrules_out = [\"phlogiston\"]\n",
     );
 }
@@ -41,7 +43,10 @@ fn lint(root: &Path, name: &str) -> Vec<LintError> {
     let pack = pack_for(Some(root));
     let cfg = config(root);
     let registry = mockspace::registry::load_registry_for(&cfg).expect("the registry loads");
-    let view = mockspace::registry::build_view(&registry, &cfg.registry_namespaces);
+    let view = mockspace::registry::build_view(
+        &mockspace::registry::TextView::of(&registry),
+        &cfg.registry_kinds,
+    );
     let lint = pack
         .repo_lints
         .iter()

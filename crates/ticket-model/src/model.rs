@@ -3,13 +3,15 @@
 // SPDX-License-Identifier: MPL-2.0     https://mozilla.org/MPL/2.0        contact@hiisi.digital
 //--------------------------------------------------------------------------------------------------
 
-//! The rows of the four ticket namespaces, read from the texts of the registry's files.
+//! The rows of the four ticket namespaces, read by the registry from the texts of its files.
 //!
-//! Read from the files' texts and not from a flattened view, because a maker has to see what it wrote
-//! a moment ago, the lint has to see the same rows the maker refused by, and the console has the texts
-//! it fetched and no disk. One reader, so none of them can disagree about what a ticket is.
+//! Read from the files' texts, because a maker has to see what it wrote a moment ago, the lint has
+//! to see the same rows the maker refused by, and a page that shows the board has the texts it fetched and no disk.
+//! The registry is the one reader of a row, so none of them can disagree about what a ticket is.
 
 use std::collections::BTreeMap;
+
+use crate::rules::Finding;
 
 /// A row's fields, every value a list: a scalar is a list of one, an absent field is an empty list.
 pub type Fields = BTreeMap<String, Vec<String>>;
@@ -126,34 +128,22 @@ impl Move {
     }
 }
 
-/// Every ticket row the registry holds.
+/// Every ticket row the registry holds, and what it refused of them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Store {
-    pub states:  BTreeMap<String, State>,
-    pub kinds:   BTreeMap<String, Kind>,
-    pub tickets: BTreeMap<String, Ticket>,
+    pub states:   BTreeMap<String, State>,
+    pub kinds:    BTreeMap<String, Kind>,
+    pub tickets:  BTreeMap<String, Ticket>,
     /// Oldest first, by `at`, and in the order read where two share a second.
-    pub moves:   Vec<Move>,
-}
-
-/// A scalar or an array as a list of text, a float included so that a number a rule reads as a whole number
-/// is refused by what it says and not read as missing; a table or a date is not a field value here.
-fn texts(v: &toml::Value) -> Vec<String> {
-    match v {
-        toml::Value::String(s) => vec![s.clone()],
-        toml::Value::Integer(i) => vec![i.to_string()],
-        toml::Value::Float(x) => vec![x.to_string()],
-        toml::Value::Boolean(b) => vec![b.to_string()],
-        toml::Value::Array(a) => a.iter().flat_map(texts).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn fields_of(row: &toml::Table) -> Fields {
-    row.iter()
-        .filter(|(k, _)| k.as_str() != "id")
-        .map(|(k, v)| (k.clone(), texts(v)))
-        .collect()
+    pub moves:    Vec<Move>,
+    /// Every finding of the registry about a row of the four namespaces: a refusal of the row, a
+    /// reference of it that points nowhere, and a reference to a row the registry withheld.
+    pub refused:  Vec<Finding>,
+    /// Each row the registry withheld, by `namespace::id`, with the findings saying why. A withheld
+    /// row is in none of the maps above.
+    pub withheld: BTreeMap<String, Vec<Finding>>,
+    /// The files read, each its path and its text, in the order they were handed in.
+    texts:        Vec<(String, String)>,
 }
 
 fn flag(f: &Fields, name: &str) -> bool {
@@ -164,110 +154,150 @@ fn text(f: &Fields, name: &str) -> String {
     first(f, name).to_string()
 }
 
-/// The namespaces read, in the order a file's tables are taken.
-const NAMESPACES: [&str; 4] = ["ticket_state", "ticket_kind", "ticket", "ticket_move"];
+/// The place of a state's column as the whole number the registry typed it as, or why it is none:
+/// no default stands in for a value that does not read.
+fn column_of(f: &Fields) -> Result<i64, String> {
+    let written = first(f, "column");
+    written
+        .parse()
+        .map_err(|_| format!("holds `{written}` in its `column`, which is read as a whole number"))
+}
 
 impl Store {
     /// Reads every ticket row of `files`, each a file's path and its text, wherever in the registry it
-    /// sits. A file holding none of the four namespaces adds nothing.
+    /// sits: the files are gathered through the registry's carrier of table files against the pack's
+    /// declarations and the registry is closed, and the rows of the four namespaces it holds are the
+    /// store's. A row it refuses is withheld, with the registry's reason, and gives no row.
     ///
     /// # Errors
     ///
-    /// When a text is not TOML, a row has no id, or an id is held twice in a namespace.
+    /// When a file is no table file at all, in the registry's sentence.
     pub fn from_texts<'a>(
         files: impl IntoIterator<Item = (&'a str, &'a str)>,
     ) -> Result<Self, String> {
+        let texts: Vec<(String, String)> = files
+            .into_iter()
+            .map(|(p, t)| (p.to_string(), t.to_string()))
+            .collect();
+        let read = crate::schema::read(texts.iter().map(|(p, t)| (p.as_str(), t.as_str())))?;
+        let order: BTreeMap<&str, usize> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, (p, _))| (p.as_str(), i))
+            .collect();
         let mut store = Store::default();
-        for (path, src) in files {
-            let doc: toml::Table = src
-                .parse()
-                .map_err(|e| format!("cannot parse {path}: {e}"))?;
-            for ns in NAMESPACES {
-                let Some(rows) = doc.get(ns).and_then(toml::Value::as_array) else {
-                    continue;
-                };
-                for row in rows.iter().filter_map(toml::Value::as_table) {
-                    let id = row
-                        .get("id")
-                        .and_then(toml::Value::as_str)
-                        .ok_or_else(|| format!("a `{ns}` row in {path} has no id"))?
-                        .to_string();
-                    store.add_row(ns, id, fields_of(row), path)?;
-                }
+        let mut moves: Vec<(usize, u32, Move)> = Vec::new();
+        let mut unread: Vec<Finding> = Vec::new();
+        for row in read.rows {
+            let f = row.fields;
+            match row.namespace.as_str() {
+                "ticket_state" => {
+                    match column_of(&f) {
+                        Ok(column) => {
+                            store.states.insert(row.id.clone(), State {
+                                id: row.id,
+                                column,
+                                needs_holder: flag(&f, "needs_holder"),
+                                needs_met: flag(&f, "needs_met"),
+                                closed: flag(&f, "closed"),
+                                satisfies: flag(&f, "satisfies"),
+                                fields: f,
+                            });
+                        },
+                        Err(why) => {
+                            let name = format!("ticket_state::{}", row.id);
+                            let finding = Finding {
+                                row:     name.clone(),
+                                message: format!("`{name}` {why}"),
+                                place:   Some(row.place.clone()),
+                            };
+                            unread.push(finding);
+                        },
+                    }
+                },
+                "ticket_kind" => {
+                    store.kinds.insert(row.id.clone(), Kind {
+                        id:           row.id,
+                        states:       every(&f, "states").to_vec(),
+                        initial:      text(&f, "initial"),
+                        requires:     every(&f, "requires").to_vec(),
+                        satisfied_by: every(&f, "satisfied_by").to_vec(),
+                        fields:       f,
+                    });
+                },
+                "ticket" => {
+                    store.tickets.insert(row.id.clone(), Ticket {
+                        id:     row.id,
+                        fields: f,
+                        file:   row.place.file().to_string(),
+                    });
+                },
+                _ => {
+                    let at = order.get(row.place.file()).copied().unwrap_or(usize::MAX);
+                    moves.push((at, row.place.line(), Move {
+                        ticket: text(&f, "ticket"),
+                        to:     text(&f, "to"),
+                        by:     text(&f, "by"),
+                        at:     text(&f, "at"),
+                        holder: text(&f, "holder"),
+                        why:    text(&f, "why"),
+                        answer: text(&f, "answer"),
+                        picks:  every(&f, "picks").to_vec(),
+                        id:     row.id,
+                    }));
+                },
             }
         }
-        // by `at` alone: the sort keeps the order of equal keys, so moves of one second stay in the order
-        // they were read, which is the order they were written, and an id's nonce orders nothing
-        store.moves.sort_by(|a, b| a.at.cmp(&b.at));
+        // by `at` alone, and where two share a second in the order they were read, the file handed in
+        // first and the line higher up first, which is the order they were written; an id's nonce
+        // orders nothing
+        moves.sort_by(|a, b| (&a.2.at, a.0, a.1).cmp(&(&b.2.at, b.0, b.1)));
+        store.moves = moves.into_iter().map(|(_, _, m)| m).collect();
+        for finding in unread {
+            store
+                .withheld
+                .entry(finding.row.clone())
+                .or_default()
+                .push(finding.clone());
+            store.refused.push(finding);
+        }
+        store.refused.extend(read.findings);
+        for (name, why) in read.withheld {
+            store.withheld.entry(name).or_default().extend(why);
+        }
+        store.texts = texts;
         Ok(store)
     }
 
-    fn add_row(&mut self, ns: &str, id: String, f: Fields, file: &str) -> Result<(), String> {
-        let taken = |held: bool| {
-            if held { Err(format!("`{ns}::{id}` is declared twice")) } else { Ok(()) }
-        };
-        match ns {
-            "ticket_state" => {
-                taken(self.states.contains_key(&id))?;
-                let column = match text(&f, "column").as_str() {
-                    "" => {
-                        return Err(format!(
-                            "`ticket_state::{id}` in {file} has no column, and the board orders its states by it"
-                        ));
-                    },
-                    read => {
-                        read.parse().map_err(|_| {
-                            format!(
-                                "`ticket_state::{id}` in {file} has the column `{read}`, which is no whole number"
-                            )
-                        })?
-                    },
-                };
-                self.states.insert(id.clone(), State {
-                    id,
-                    column,
-                    needs_holder: flag(&f, "needs_holder"),
-                    needs_met: flag(&f, "needs_met"),
-                    closed: flag(&f, "closed"),
-                    satisfies: flag(&f, "satisfies"),
-                    fields: f,
-                });
-            },
-            "ticket_kind" => {
-                taken(self.kinds.contains_key(&id))?;
-                self.kinds.insert(id.clone(), Kind {
-                    id,
-                    states: every(&f, "states").to_vec(),
-                    initial: text(&f, "initial"),
-                    requires: every(&f, "requires").to_vec(),
-                    satisfied_by: every(&f, "satisfied_by").to_vec(),
-                    fields: f,
-                });
-            },
-            "ticket" => {
-                taken(self.tickets.contains_key(&id))?;
-                self.tickets.insert(id.clone(), Ticket {
-                    id,
-                    fields: f,
-                    file: file.to_string(),
-                });
-            },
-            _ => {
-                taken(self.moves.iter().any(|m| m.id == id))?;
-                self.moves.push(Move {
-                    ticket: text(&f, "ticket"),
-                    to: text(&f, "to"),
-                    by: text(&f, "by"),
-                    at: text(&f, "at"),
-                    holder: text(&f, "holder"),
-                    why: text(&f, "why"),
-                    answer: text(&f, "answer"),
-                    picks: every(&f, "picks").to_vec(),
-                    id,
-                });
-            },
+    /// The store read again with the file at `path` holding `text`, a file of the store or a new one.
+    ///
+    /// # Errors
+    ///
+    /// When a file is no table file at all, in the registry's sentence.
+    pub fn with_text(&self, path: &str, text: &str) -> Result<Store, String> {
+        let mut texts = self.texts.clone();
+        match texts.iter_mut().find(|(p, _)| p == path) {
+            Some((_, t)) => *t = text.to_string(),
+            None => texts.push((path.to_string(), text.to_string())),
         }
-        Ok(())
+        Store::from_texts(texts.iter().map(|(p, t)| (p.as_str(), t.as_str())))
+    }
+
+    /// The text of the file at `path` as the store read it.
+    pub fn text_of(&self, path: &str) -> Option<&str> {
+        self.texts
+            .iter()
+            .find(|(p, _)| p == path)
+            .map(|(_, t)| t.as_str())
+    }
+
+    /// One line for each row the registry withheld, naming it and saying why, for a tool to print
+    /// beside what it reads, so a withheld row is never left out without a word.
+    pub fn withheld_lines(&self) -> Vec<String> {
+        self.withheld
+            .iter()
+            .map(|(row, why)| withheld_line(row, why))
+            .collect()
     }
 
     /// A ticket's moves, oldest first.
@@ -303,3 +333,13 @@ impl Store {
         })
     }
 }
+
+/// The line saying the row `row` is withheld by the registry, with the findings saying why.
+pub fn withheld_line(row: &str, why: &[Finding]) -> String {
+    let why: Vec<&str> = why.iter().map(|f| f.message.as_str()).collect();
+    format!("`{row}` is withheld by the registry: {}", why.join("; "))
+}
+
+#[cfg(test)]
+#[path = "model_tests.rs"]
+mod tests;

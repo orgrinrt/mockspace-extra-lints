@@ -49,12 +49,32 @@ impl RepoLint for ATicketGraphHolds {
             Err(e) => return vec![say(e)],
         };
         let pairs = || texts.iter().map(|(p, s)| (p.as_str(), s.as_str()));
-        match (Store::from_texts(pairs()), Plan::from_texts(&NAMESPACES, pairs())) {
-            (Ok(store), Ok(plan)) => rules::check_store(&store)
-                .into_iter()
-                .chain(planning::rules::check_plan(&plan))
-                .map(|f| say(format!("`{}`: {}", f.row, f.message)))
-                .collect(),
+        match (
+            Store::from_texts(pairs()),
+            Plan::from_texts(&NAMESPACES, pairs()),
+        ) {
+            (Ok(store), Ok(plan)) => {
+                rules::check_store(&store)
+                    .into_iter()
+                    .chain(planning::rules::check_plan(&plan))
+                    .map(|f| {
+                        match &f.place {
+                            // a finding of the registry is put at its row, and its sentence names it
+                            Some(p) => {
+                                let mut e = LintError::error(
+                                    "registry".to_string(),
+                                    p.line().try_into().unwrap_or_default(),
+                                    NAME,
+                                    f.message,
+                                );
+                                e.path = Some(p.file().to_string());
+                                e
+                            },
+                            None => say(f.to_string()),
+                        }
+                    })
+                    .collect()
+            },
             (Err(e), _) | (_, Err(e)) => vec![say(e)],
         }
     }

@@ -32,6 +32,7 @@ pub mod landing;
 pub mod member;
 pub mod refs;
 pub mod repoint;
+mod beside;
 mod row;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
@@ -55,6 +56,12 @@ use ticket_model::{Heirs, Store, Tree, rules};
 pub fn load(registry: &std::path::Path) -> Result<Store, String> {
     let texts = read_texts(registry)?;
     Store::from_texts(texts.iter().map(|(p, s)| (p.as_str(), s.as_str())))
+}
+
+/// The lines a tool prints for the rows the registry withholds, each ended, or nothing where it
+/// withholds none, so a tool that is silent on success stays silent over a well formed registry.
+pub fn said_lines(withheld: &[String]) -> String {
+    withheld.iter().map(|l| format!("{l}\n")).collect()
 }
 
 /// Reads every planning row under `registry`, wherever it sits, into the planning crate's `Plan`.
@@ -162,7 +169,17 @@ impl Tickets {
                 ToolReport::inconclusive(reading.notice.trim_end()),
             );
         }
-        let notice = if machine { String::new() } else { reading.notice };
+        // a row the registry withholds is said as withheld, never left out without a word: a notice
+        // before the answer, and for the verbs scripts read a refusal, as a trunk not read as asked is
+        let withheld = reading.store.withheld_lines();
+        if machine && !withheld.is_empty() {
+            return (String::new(), ToolReport::inconclusive(withheld.join("\n")));
+        }
+        let mut notice = if machine { String::new() } else { reading.notice };
+        for line in withheld {
+            notice.push_str(&line);
+            notice.push('\n');
+        }
         let store = reading.store;
         let plan = reading.plan;
         let git = landing::Git::of(ctx);
@@ -357,6 +374,8 @@ mod tests;
 mod tracks_tests;
 #[cfg(test)]
 mod trunk_tests;
+#[cfg(test)]
+mod withheld_tests;
 
 /// The tickets that may have stopped being true, one line each and then the count, or nothing where there
 /// are none. A list a person reads: it fails nothing.
@@ -396,3 +415,7 @@ mod stale_tests;
 
 #[cfg(test)]
 mod close_gone_tests;
+#[cfg(test)]
+mod write_refusal_tests;
+#[cfg(test)]
+mod beside_tests;
