@@ -118,7 +118,7 @@ fn check_who_when(by: &str, at: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The tag the console's stamp chip filters on, written for a question that is a stamp: one whose id starts
+/// The tag a page's stamp chip filters on, written for a question that is a stamp: one whose id starts
 /// `stamp_`, or that a move calls a provisional stamp. Four stamps were missing from the chip on 7 November for
 /// want of it (proposal A7 of the ticket sweep). `held` is what the ticket carries where `fields` has no `tags`.
 fn stamp_tag(fields: &mut Fields, held: &[String], kind: &str, ticket: &str, why: &str) {
@@ -322,6 +322,7 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
         store = store.with_text(&held_file, &text)?;
     }
     rules::check_links(&store, &r.ticket)?;
+    row_holds(&store, &r.ticket, &links)?;
     rules::check_branch(&store, &r.ticket)?;
     let now = store.now_of(&r.ticket).cloned();
     let to = if r.to.is_empty() {
@@ -392,11 +393,35 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
         let plan = crate::load_plan(registry)?;
         text.push_str(&format!("\n{}", crate::member::render(&plan, r, w)?));
     }
-    text.parse::<toml::Table>()
-        .map_err(|e| format!("the edited file does not parse, so nothing is written: {e}"))?;
+    // the registry reads the file once more as it will stand, member rows beside the rest
+    store
+        .with_text(&held_file, &text)
+        .map_err(|e| format!("the edited file does not read, so nothing is written: {e}"))?;
     let part = file.with_extension("toml.part");
     std::fs::write(&part, text.as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", part.display()))?;
     std::fs::rename(&part, &file).map_err(|e| format!("cannot replace {}: {e}", file.display()))?;
     Ok((moved, withheld))
+}
+
+/// Whether the row of `ticket` in `store`, read after its links were written, holds each of `links`
+/// as asked: the registry's reading of the file is what is compared, so the edit of the text is
+/// held to what the registry reads and not to a second reading of the file.
+///
+/// # Errors
+///
+/// A sentence naming the field that reads as something else than was asked.
+fn row_holds(store: &Store, ticket: &str, links: &Fields) -> Result<(), String> {
+    let Some(row) = store.tickets.get(ticket) else {
+        return Err(format!("the edited file holds no row for `{ticket}`"));
+    };
+    for (key, want) in links {
+        if row.many(key) != want.as_slice() {
+            return Err(format!(
+                "the row's `{key}` would read {:?} and not {want:?}, so nothing is written",
+                row.many(key)
+            ));
+        }
+    }
+    Ok(())
 }
