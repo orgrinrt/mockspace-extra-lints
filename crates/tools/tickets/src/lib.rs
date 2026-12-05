@@ -32,6 +32,7 @@ pub mod landing;
 pub mod member;
 pub mod refs;
 pub mod repoint;
+mod beside;
 mod row;
 #[cfg(any(test, feature = "testkit"))]
 pub mod testkit;
@@ -414,3 +415,7 @@ mod stale_tests;
 
 #[cfg(test)]
 mod close_gone_tests;
+#[cfg(test)]
+mod write_refusal_tests;
+#[cfg(test)]
+mod beside_tests;

@@ -13,9 +13,10 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use ticket_model::model::{Fields, Move, Store};
+use ticket_model::model::{Fields, Move, Store, Ticket};
 use ticket_model::rules;
 
+use crate::beside::Held;
 use crate::ids::move_id;
 use crate::row;
 use crate::time::is_stamp;
@@ -272,6 +273,7 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
     check_who_when(&r.by, &r.at)?;
     let mut store = crate::load(registry)?;
     let withheld = store.withheld_lines();
+    let before = Held::of(&store);
     let held = store.tickets.get(&r.ticket).ok_or_else(|| {
         rules::withheld(&store, &r.ticket).unwrap_or_else(|| format!("`{}` is no ticket", r.ticket))
     })?;
@@ -322,7 +324,7 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
         store = store.with_text(&held_file, &text)?;
     }
     rules::check_links(&store, &r.ticket)?;
-    row_holds(&store, &r.ticket, &links)?;
+    row_holds(&store.tickets[&r.ticket], &links)?;
     rules::check_branch(&store, &r.ticket)?;
     let now = store.now_of(&r.ticket).cloned();
     let to = if r.to.is_empty() {
@@ -393,10 +395,12 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
         let plan = crate::load_plan(registry)?;
         text.push_str(&format!("\n{}", crate::member::render(&plan, r, w)?));
     }
-    // the registry reads the file once more as it will stand, member rows beside the rest
-    store
+    // the registry reads the file once more as it will stand, member rows beside the rest, and every
+    // row it holds but the fields asked for and the move appended has to read as it did
+    let after = store
         .with_text(&held_file, &text)
         .map_err(|e| format!("the edited file does not read, so nothing is written: {e}"))?;
+    before.kept_by(&after, &r.ticket, &links, &moved)?;
     let part = file.with_extension("toml.part");
     std::fs::write(&part, text.as_bytes())
         .map_err(|e| format!("cannot write {}: {e}", part.display()))?;
@@ -404,17 +408,15 @@ pub fn move_said(registry: &Path, r: &MoveRequest) -> Result<(String, Vec<String
     Ok((moved, withheld))
 }
 
-/// Whether the row of `ticket` in `store`, read after its links were written, holds each of `links`
-/// as asked: the registry's reading of the file is what is compared, so the edit of the text is
-/// held to what the registry reads and not to a second reading of the file.
+/// Whether `row`, the ticket's row as the registry read it after its links were written, holds each
+/// of `links` as asked: the registry's reading of the file is what is compared, so the edit of the
+/// text is held to what the registry reads and not to a second reading of the file. A row the
+/// registry withholds or does not find is refused before this, by the rules that judge the links.
 ///
 /// # Errors
 ///
 /// A sentence naming the field that reads as something else than was asked.
-fn row_holds(store: &Store, ticket: &str, links: &Fields) -> Result<(), String> {
-    let Some(row) = store.tickets.get(ticket) else {
-        return Err(format!("the edited file holds no row for `{ticket}`"));
-    };
+fn row_holds(row: &Ticket, links: &Fields) -> Result<(), String> {
     for (key, want) in links {
         if row.many(key) != want.as_slice() {
             return Err(format!(
