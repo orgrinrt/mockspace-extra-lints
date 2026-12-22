@@ -1,7 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::mask::masked;
 use super::{Found, Place, list, render, tests_in};
 
 fn found(line: usize, name: &str, ignore: Option<&str>) -> Found {
@@ -89,15 +88,6 @@ fn a_test_in_a_macro_call_is_listed_and_a_template_carries_the_fragment_as_its_n
 fn an_attribute_on_something_else_does_not_reach_the_function_after_it() {
     let source = "#[test]\nstruct NotAFunction;\nfn after() {}\n";
     assert!(tests_in(source).is_empty());
-}
-
-#[test]
-fn the_mask_keeps_every_offset_and_line() {
-    let source = "let s = \"a // b\"; // c\nlet é = 'é';\n";
-    let m = masked(source);
-    assert_eq!(m.len(), source.len());
-    assert_eq!(m.lines().count(), source.lines().count());
-    assert!(m.starts_with("let s = \"      \";"), "{m}");
 }
 
 #[test]

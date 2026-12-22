@@ -1,6 +1,10 @@
 //! Lint: no `Vec<T>` (or equivalent heap container) in trait method
 //! signatures. Traits are contracts; callers provide a sink/iterator,
 //! implementers don't return an owned heap container.
+//!
+//! The signature is the whole head of the method after its name, generic
+//! bounds and `where` clause among it, comments and the insides of literals
+//! aside.
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 use tree_sitter::Node;
@@ -28,14 +32,16 @@ impl CrateLint for NoVecInTraitSig {
             return Vec::new();
         }
         let mut out = Vec::new();
+        // the mask keeps every offset, so a node's range reads the same code in it
+        let code = mockspace_extra_mask::masked(ctx.source());
         for_each_trait(ctx.tree().root_node(), |node| {
-            check_trait(node, ctx, &mut out);
+            check_trait(node, ctx, &code, &mut out);
         });
         out
     }
 }
 
-fn check_trait(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
+fn check_trait(node: Node, ctx: &LintContext, code: &str, out: &mut Vec<LintError>) {
     let body = match node.child_by_field_name("body") {
         Some(b) => b,
         None => return,
@@ -56,22 +62,19 @@ fn check_trait(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
             continue;
         }
 
-        let name = item
-            .child_by_field_name("name")
-            .map(|n| txt(n, ctx.source()))
-            .unwrap_or("<unknown>");
+        let Some(name_node) = item.child_by_field_name("name") else {
+            continue;
+        };
+        let name = txt(name_node, ctx.source());
 
-        let mut sig = String::new();
-        if let Some(params) = item.child_by_field_name("parameters") {
-            sig.push_str(txt(params, ctx.source()));
-        }
-        if let Some(ret) = item.child_by_field_name("return_type") {
-            sig.push(' ');
-            sig.push_str(txt(ret, ctx.source()));
-        }
+        // everything between the name and the body: generics, parameters, return and bounds
+        let end = item
+            .child_by_field_name("body")
+            .map_or(item.end_byte(), |body| body.start_byte());
+        let sig = &code[name_node.end_byte() .. end];
 
         for forbidden in FORBIDDEN_IN_TRAIT {
-            if names_type(&sig, forbidden) {
+            if names_type(sig, forbidden) {
                 out.push(err(
                     ctx,
                     line,

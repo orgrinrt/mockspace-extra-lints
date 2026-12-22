@@ -25,13 +25,7 @@
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::const_generic_parameters::without_const_generic_parameter_types;
-use crate::util::{categories, err_in_file, line_lint_allowed};
-
-const BARE_NUMERICS: &[&str] = &[
-    "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f32", "f64", "usize",
-    "isize", "bool",
-];
+use crate::util::{bare_primitive, categories};
 
 pub struct NoBareNumeric;
 
@@ -54,135 +48,10 @@ impl Lint for NoBareNumeric {
 
 impl CrateLint for NoBareNumeric {
     fn check(&self, ctx: &LintContext) -> Vec<LintError> {
-        // Only a crate of the stack that can name arvo's types can be held to them.
-        if !crate::nature::is_held_to(ctx, categories::NUMERIC) {
-            return Vec::new();
-        }
-        if ctx.should_skip_proc_macro_source_lint() {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
-
-        let sources: Vec<(String, &str, &tree_sitter::Tree)> = if ctx.all_sources().is_empty() {
-            vec![("src/lib.rs".to_string(), ctx.source(), ctx.tree())]
-        } else {
-            ctx.all_sources()
-                .iter()
-                .map(|f| (f.rel_path.display().to_string(), f.text, f.tree()))
-                .collect()
-        };
-
-        for (rel_path, source, tree) in sources {
-            // The excepted position comes off the parse, blanked in place so the
-            // line numbering is still the file's own.
-            let excepted = without_const_generic_parameter_types(source, tree);
-            for (idx, (raw_line, kept)) in source.lines().zip(excepted.lines()).enumerate() {
-                let trimmed = raw_line.trim_start();
-                if trimmed.starts_with("//") {
-                    continue;
-                }
-                if line_lint_allowed(raw_line, "no-bare-numeric") {
-                    continue;
-                }
-
-                let scan = strip_strings_and_chars(kept);
-                let scan = strip_line_comment(&scan);
-
-                for prim in BARE_NUMERICS {
-                    if contains_bare_word(&scan, prim) {
-                        out.push(err_in_file(
-                            ctx,
-                            &rel_path,
-                            idx + 1,
-                            "no-bare-numeric",
-                            format!("bare `{prim}`; wrap in an arvo type or a domain alias grounded on one"),
-                        ));
-                        break;
-                    }
-                }
-            }
-        }
-
-        out
+        crate::code_lines::findings(ctx, "no-bare-numeric", categories::NUMERIC, |code| {
+            bare_primitive(code).map(|prim| {
+                format!("bare `{prim}`; wrap in an arvo type or a domain alias grounded on one")
+            })
+        })
     }
-}
-
-fn strip_strings_and_chars(line: &str) -> String {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'"' {
-            out.push('"');
-            i += 1;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                    continue;
-                }
-                if c == b'"' {
-                    out.push('"');
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-        } else if b == b'\'' {
-            out.push('\'');
-            i += 1;
-            let start = i;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                    continue;
-                }
-                if c == b'\'' && i != start {
-                    out.push('\'');
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-        } else {
-            out.push(b as char);
-            i += 1;
-        }
-    }
-    out
-}
-
-fn strip_line_comment(line: &str) -> String {
-    if let Some(idx) = line.find("//") {
-        line[.. idx].to_string()
-    } else {
-        line.to_string()
-    }
-}
-
-fn contains_bare_word(hay: &str, needle: &str) -> bool {
-    let bytes = hay.as_bytes();
-    let n = needle.as_bytes();
-    if n.is_empty() || n.len() > bytes.len() {
-        return false;
-    }
-    let mut i = 0;
-    while i + n.len() <= bytes.len() {
-        if &bytes[i .. i + n.len()] == n {
-            let before_ok = i == 0 || !is_ident(bytes[i - 1]);
-            let after_pos = i + n.len();
-            let after_ok = after_pos >= bytes.len() || !is_ident(bytes[after_pos]);
-            if before_ok && after_ok {
-                return true;
-            }
-        }
-        i += 1;
-    }
-    false
-}
-
-fn is_ident(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
 }

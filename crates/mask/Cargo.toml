@@ -1,0 +1,9 @@
+[package]
+name = "mockspace-extra-mask"
+description = "A Rust source with its comments and the insides of its literals blanked, so a reading of its text reads code alone."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]

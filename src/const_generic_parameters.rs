@@ -1,7 +1,7 @@
 //! The one position where a bare primitive is permitted: the type of a const
 //! generic parameter.
 //!
-//! The bare-primitive lints scan lines rather than syntax, which is why they
+//! The bare-type lints scan lines rather than syntax, which is why they
 //! reach a cast and a let binding that a signature walk would miss. The cost
 //! is that a line has no idea where in the grammar its tokens sit, so
 //! `<const BITS: u32>` and `const BITS: u32 = 32;` read the same to it. Only one
@@ -19,6 +19,8 @@
 use core::ops::Range;
 
 use tree_sitter::{Node, Tree};
+
+use crate::util::BARE_PRIMITIVES;
 
 /// The source with the type of every const generic parameter blanked out.
 ///
@@ -43,6 +45,12 @@ pub fn without_const_generic_parameter_types(source: &str, tree: &Tree) -> Strin
 /// The byte range of the type of every const generic parameter whose type is one
 /// of the primitive names the lints refuse.
 ///
+/// The exception reaches no further than those names. Blanking the whole type
+/// node would: the exception is for the const generic parameter itself, not for a
+/// bare primitive nested inside a compound annotation sitting in that position,
+/// so `const N: Foo<u32>` keeps its `u32` in scope for the lints. Writing that
+/// form needs `min_adt_const_params`, so nothing in the tree reaches it today.
+///
 /// Empty when the file has none, and not empty merely because the file is
 /// broken, since the parser recovers; see the note above.
 #[must_use]
@@ -52,19 +60,6 @@ pub fn const_generic_parameter_type_spans(source: &str, tree: &Tree) -> Vec<Rang
     spans
 }
 
-/// The names a const generic parameter may carry and still be excepted.
-///
-/// The same fifteen the two lints refuse, and the exception reaches no further
-/// than they do. Blanking the whole type node would reach further than that: the
-/// exception is for the const generic parameter itself, not for a bare primitive
-/// nested inside a compound annotation sitting in that position, so
-/// `const N: Foo<u32>` keeps its `u32` in scope for the lints. Writing that form
-/// needs `min_adt_const_params`, so nothing in the tree reaches it today.
-const EXCEPTED: &[&str] = &[
-    "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f32", "f64", "usize",
-    "isize", "bool",
-];
-
 fn collect(source: &str, node: Node, spans: &mut Vec<Range<usize>>) {
     let mut cursor = node.walk();
     for child in node.children(&mut cursor) {
@@ -73,7 +68,7 @@ fn collect(source: &str, node: Node, spans: &mut Vec<Range<usize>>) {
                 let span = ty.byte_range();
                 if source
                     .get(span.clone())
-                    .is_some_and(|text| EXCEPTED.contains(&text))
+                    .is_some_and(|text| BARE_PRIMITIVES.contains(&text))
                 {
                     spans.push(span);
                 }

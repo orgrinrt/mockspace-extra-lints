@@ -11,3 +11,4 @@ publish.workspace = true
 # of it to the one it is built from
 mockspace.workspace = true
 registry-lints.workspace = true
+mask.workspace = true
