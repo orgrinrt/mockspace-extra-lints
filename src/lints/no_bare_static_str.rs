@@ -1,5 +1,10 @@
 //! Lint: no bare `const` / `static` `&str` outside `#[cfg(debug_assertions)]` gates.
 //!
+//! The `str` is found wherever the type holds it, so a table of strings, a
+//! tuple with one in it and a `str` behind a generic are reported like a lone
+//! `&str`. A `fn` type or a trait object holds no text of its own, whatever it
+//! is called with.
+//!
 //! Static / const `&str` literals occupy space in the release binary and
 //! leak identity-bearing strings into runtime contexts where the arvo /
 //! hilavitkutin stack does not want them. The rule:
@@ -18,7 +23,7 @@
 //! compile-time string handles.
 //!
 //! Implementation: tree-sitter walk of `const_item` and `static_item`
-//! nodes. For each with a `&str` or `&'static str` type, the item and
+//! nodes. For each whose type holds a `str`, the item and
 //! every enclosing scope is scanned for a `#[cfg(debug_assertions)]`
 //! attribute (accepting `cfg(any(debug_assertions, ...))` and
 //! `cfg(all(debug_assertions, ...))` variants). Fires when no gate is
@@ -104,7 +109,7 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
     match node.kind() {
         "const_item" | "static_item" => {
             if let Some(ty) = node.child_by_field_name("type")
-                && type_is_str_ref(ty, source) {
+                && holds_str(ty, source) {
                     // Check if this item or any enclosing scope has a
                     // `cfg(debug_assertions)` gate.
                     if !is_debug_gated(node, source) {
@@ -122,9 +127,7 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
                                 rel_path,
                                 line,
                                 "no-bare-static-str",
-                                format!(
-                                    "bare `{keyword} {name}: &str`; {fix}"
-                                ),
+                                format!("bare `str` in `{keyword} {name}`; {fix}"),
                             ));
                         }
                     }
@@ -139,23 +142,19 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
     }
 }
 
-/// Whether `ty` is `&str`, `&'static str`, or a reference to `str`.
-fn type_is_str_ref(ty: Node, source: &str) -> bool {
-    if ty.kind() != "reference_type" {
-        return false;
+/// Whether a value of the type `ty` keeps text: the type names `str` in it, through any reference,
+/// array, slice, tuple or generic argument. What a `fn` type or a trait object is called with is
+/// not kept by it.
+fn holds_str(ty: Node, source: &str) -> bool {
+    match ty.kind() {
+        "function_type" | "dynamic_type" | "abstract_type" => false,
+        "primitive_type" | "type_identifier" => txt(ty, source) == "str",
+        _ => {
+            let mut cursor = ty.walk();
+            ty.named_children(&mut cursor)
+                .any(|child| holds_str(child, source))
+        },
     }
-    // `reference_type` children include optional `'lifetime`, optional
-    // `mut`, and the inner `type`. Look for a `primitive_type` or `type_identifier`
-    // child named `str`.
-    let mut cursor = ty.walk();
-    for child in ty.children(&mut cursor) {
-        let text = txt(child, source).trim();
-        if text == "str" && (child.kind() == "primitive_type" || child.kind() == "type_identifier")
-        {
-            return true;
-        }
-    }
-    false
 }
 
 /// Whether `node` or any ancestor carries a `cfg(debug_assertions)`

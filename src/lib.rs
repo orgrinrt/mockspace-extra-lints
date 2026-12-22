@@ -22,6 +22,7 @@
 //! share stays in step that way, where a copy per repo drifts and nothing says
 //! which of the copies is the one that is right.
 
+mod code_lines;
 mod const_generic_parameters;
 mod dep_surface;
 mod manifest_toml;

@@ -22,8 +22,6 @@ use mockspace::tool::{ArgSpec, NotALint, Purpose, Tool, ToolContext, ToolReport}
 use mockspace::reading::Reading;
 use registry_lints::tree_walk;
 
-pub mod mask;
-
 #[cfg(test)]
 mod tests;
 

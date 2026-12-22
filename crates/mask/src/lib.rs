@@ -1,13 +1,17 @@
 //! A Rust source with its comments and the insides of its literals blanked.
 //!
-//! The reading of attributes and function heads in `lib.rs` runs over this, so a `#[test]` written
-//! inside a string, as a lint's planted fixture is, or inside a comment, is not a test. Every blanked
-//! byte becomes a space and a newline stays a newline, so an offset and a line number in the masked
-//! text are the same offset and line in the source, and what a literal says is read from the source
-//! at the offsets the mask found.
+//! Whatever reads source as text reads it through this, so a name written inside a string, as a
+//! lint's planted fixture is, or inside a comment, is not code. Every blanked byte becomes a space
+//! and a newline stays a newline, so an offset and a line number in the masked text are the same
+//! offset and line in the source, and what a comment or a literal says is read from the source at the
+//! offsets the mask found.
+//!
+//! A quote opens a character literal only where one closes it after a single character, so a
+//! lifetime or a label stays as it stands and hides nothing after it.
 
 /// The source with each comment and each string or character literal's inside turned to spaces. The
 /// quotes of a literal stay, so where it starts and ends can be found.
+#[must_use]
 pub fn masked(source: &str) -> String {
     let bytes = source.as_bytes();
     let mut out = bytes.to_vec();
@@ -109,9 +113,10 @@ fn string_end(bytes: &[u8], from: usize) -> usize {
 /// raw string.
 fn follows_ident(bytes: &[u8], at: usize) -> bool {
     let ident = |i: usize| bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_';
-    // `br"..."` is a raw byte string: the `b` before the `r` is its prefix and no name
-    let byte_prefix = at > 0 && bytes[at - 1] == b'b' && (at == 1 || !ident(at - 2));
-    at > 0 && ident(at - 1) && !byte_prefix
+    // `br"..."` and `cr"..."` are raw byte and C strings: the letter before the `r` is its prefix
+    // and no name
+    let prefixed = at > 0 && matches!(bytes[at - 1], b'b' | b'c') && (at == 1 || !ident(at - 2));
+    at > 0 && ident(at - 1) && !prefixed
 }
 
 /// A raw string that opens at the `r` at `at`: where its inside starts, where it ends, and the offset
@@ -169,3 +174,6 @@ fn char_literal_end(bytes: &[u8], at: usize) -> Option<usize> {
         },
     }
 }
+
+#[cfg(test)]
+mod tests;
