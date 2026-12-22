@@ -1,9 +1,11 @@
 //! The reading the bare-type lints share: every line of a crate's source, as the code on it.
 //!
 //! A line scan reaches what a walk of signatures would miss, a cast, a let binding, a bound in a
-//! `where` clause, and it reads a signature the same however it is laid out. What it cannot tell on
-//! its own is code from the text around it, so each file is masked first: comments and the insides
-//! of literals are blanked in place, which leaves every line its own number.
+//! `where` clause, and it reads a signature the same on one line or many, as long as each type's own
+//! tokens stay together: a `&'a` with its `str` on the next line, which rustfmt does not write, is
+//! not seen. What a line scan cannot tell on its own is code from the text around it, so each file
+//! is masked first: comments and the insides of literals are blanked in place, which leaves every
+//! line its own number.
 //!
 //! The type of a const generic parameter is blanked too, the one position a bare primitive is
 //! permitted in. Only the primitive names are ever blanked there, so a lint that refuses something

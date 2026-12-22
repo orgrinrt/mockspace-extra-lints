@@ -143,12 +143,25 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
 }
 
 /// Whether a value of the type `ty` keeps text: the type names `str` in it, through any reference,
-/// array, slice, tuple or generic argument. What a `fn` type or a trait object is called with is
-/// not kept by it.
+/// array, slice, tuple or generic argument.
+///
+/// Some places name a type the value does not keep: what a `fn` type or a trait object is called
+/// with, what a `PhantomData` stands for, the self type of a qualified path such as
+/// `<str as Trait>::Out`, and the expression that sizes an array.
 fn holds_str(ty: Node, source: &str) -> bool {
     match ty.kind() {
-        "function_type" | "dynamic_type" | "abstract_type" => false,
+        "function_type" | "dynamic_type" | "abstract_type" | "bracketed_type" => false,
         "primitive_type" | "type_identifier" => txt(ty, source) == "str",
+        "array_type" => ty
+            .child_by_field_name("element")
+            .is_some_and(|element| holds_str(element, source)),
+        "generic_type"
+            if ty
+                .child_by_field_name("type")
+                .is_some_and(|name| txt(name, source).ends_with("PhantomData")) =>
+        {
+            false
+        },
         _ => {
             let mut cursor = ty.walk();
             ty.named_children(&mut cursor)

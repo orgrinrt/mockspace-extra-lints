@@ -118,7 +118,7 @@ fn a_cast_still_reports() {
 }
 
 #[test]
-#[ignore = "catalogue: a literal suffix is not detected at all. `contains_bare_word` \
+#[ignore = "catalogue: a literal suffix is not detected at all. `names_type` \
             wants a non-identifier byte on each side and a suffix always has a digit or \
             an underscore before it, so `0u32`, `1_usize` and `0.0_f32` all pass. Both \
             lints' module docs claimed the case was covered and the test that named it \
@@ -359,15 +359,9 @@ fn the_whole_surface_was_refused_before_the_exception_reached_it() {
     );
 }
 
-// ---- a lifetime tick opens what looks like a char literal -----------------
+// ---- a lifetime tick opens no char literal --------------------------------
 
 #[test]
-#[ignore = "catalogue: two lifetime ticks on one line pair as a char literal and \
-            everything between them is stripped before the scan, so a field, a \
-            parameter or a cast sitting there is never seen. Raised by a reviewer \
-            against this change and confirmed: it predates the carve-out and \
-            nothing on the line below is an excepted position. The stripper wants \
-            the parse, same as the literal suffix, and that is a separate change"]
 fn a_bare_primitive_between_two_lifetime_ticks_still_reports() {
     let source = "pub struct S<'a> { pub n: u32, pub r: &'a str }\n";
     assert_eq!(
@@ -379,8 +373,5 @@ fn a_bare_primitive_between_two_lifetime_ticks_still_reports() {
 
 #[test]
 fn one_lifetime_tick_alone_does_not_hide_anything() {
-    // The control on the catalogued arm above, and what bounds it: a single tick
-    // finds no partner, so the line is scanned whole and the field reports. Two
-    // is what it takes.
     assert_eq!(lines("pub struct S<'a>(&'a u32);\n"), vec![1]);
 }

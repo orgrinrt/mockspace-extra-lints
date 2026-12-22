@@ -81,18 +81,34 @@ const NOT_CODE: &[(&str, &str)] = &[
 
 type Run = fn(&LintFixture) -> Vec<mockspace_lint_rules::LintError>;
 
-/// Each lint with the form it refuses and a form it leaves alone.
-const LINTS: &[(&str, Run, &str, &str)] = &[
-    ("arvo-types-only", |f| ArvoTypesOnly.check(&f.ctx()), "u32", "Width"),
-    ("no-bare-numeric", |f| NoBareNumeric.check(&f.ctx()), "u32", "Width"),
-    ("no-bare-option", |f| NoBareOption.check(&f.ctx()), "Option<Width>", "Maybe<Width>"),
+/// Each lint with the forms it refuses and a form it leaves alone.
+const LINTS: &[(&str, Run, &[&str], &str)] = &[
+    ("arvo-types-only", |f| ArvoTypesOnly.check(&f.ctx()), &["u32", "bool"], "Width"),
+    ("no-bare-numeric", |f| NoBareNumeric.check(&f.ctx()), &["u32", "bool"], "Width"),
+    (
+        "no-bare-option",
+        |f| NoBareOption.check(&f.ctx()),
+        &["Option<Width>"],
+        "Maybe<Width>",
+    ),
     (
         "no-bare-result",
         |f| NoBareResult.check(&f.ctx()),
-        "Result<Width, Gap>",
+        &["Result<Width, Gap>"],
         "fmt::Result",
     ),
-    ("no-bare-string", |f| NoBareString.check(&f.ctx()), "&str", "&'static str"),
+    (
+        "no-bare-string",
+        |f| NoBareString.check(&f.ctx()),
+        &["&str", "String", "&'b str", "&mut str", "&'b mut str"],
+        "&'static str",
+    ),
+    (
+        "no-bare-string",
+        |f| NoBareString.check(&f.ctx()),
+        &["& 'b mut str"],
+        "&'static mut str",
+    ),
 ];
 
 fn fixture(source: &str, manifest: &str) -> LintFixture {
@@ -120,11 +136,15 @@ fn refused_lines(template: &str) -> BTreeSet<usize> {
 fn misreadings(rows: &[(&str, &str)], expected: impl Fn(&str) -> BTreeSet<usize>) -> Vec<String> {
     let mut misses = Vec::new();
     for (shape, template) in rows {
-        for (lint, run, bad, good) in LINTS {
-            let source = template.replace("{B}", bad).replace("{C}", good);
-            let (want, got) = (expected(template), reported(*run, &source));
-            if want != got {
-                misses.push(format!("{lint}, {shape}: expected lines {want:?}, reported {got:?}"));
+        for (lint, run, refused, good) in LINTS {
+            for bad in *refused {
+                let source = template.replace("{B}", bad).replace("{C}", good);
+                let (want, got) = (expected(template), reported(*run, &source));
+                if want != got {
+                    misses.push(format!(
+                        "{lint}, {shape}, `{bad}`: expected lines {want:?}, reported {got:?}"
+                    ));
+                }
             }
         }
     }
@@ -145,7 +165,8 @@ fn what_only_looks_like_code_is_left_alone() {
 
 #[test]
 fn a_marker_on_the_reported_line_still_silences_it() {
-    for (lint, run, bad, _) in LINTS {
+    for (lint, run, refused, _) in LINTS {
+        let bad = refused[0];
         let source = format!("fn f<'a>(\n    a: {bad}, // lint:allow({lint}) reason: a boundary\n) {{}}\n");
         assert_eq!(reported(*run, &source), BTreeSet::new(), "{lint}");
     }
@@ -164,6 +185,9 @@ const G: &[Width] = &[];
 const H: fn(&str) -> Width = len;
 const I: Held<fn(&str)> = Held::EMPTY;
 const J: Width = ONE;
+const K: PhantomData<str> = PhantomData;
+const L: <str as Named>::Out = ONE;
+const M: [Width; { let a: &str = \"a\"; 1 }] = [ONE];
 ";
     let run: Run = |f| NoBareStaticStr.check(&f.ctx());
     assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6]));

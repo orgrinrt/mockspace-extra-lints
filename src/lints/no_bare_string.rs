@@ -48,53 +48,29 @@ impl CrateLint for NoBareString {
     }
 }
 
-fn contains_non_static_str_ref(hay: &str) -> bool {
-    let bytes = hay.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'&' {
-            let mut j = i + 1;
-            while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                j += 1;
-            }
-            // Optionally `mut`.
-            if j + 3 <= bytes.len() && &bytes[j .. j + 3] == b"mut" {
-                let k = j + 3;
-                if k < bytes.len() && !is_ident(bytes[k]) {
-                    j = k;
-                    while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                        j += 1;
-                    }
-                }
-            }
-            let lifetime_start = j;
-            if j < bytes.len() && bytes[j] == b'\'' {
-                j += 1;
-                while j < bytes.len() && is_ident(bytes[j]) {
-                    j += 1;
-                }
-                while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-                    j += 1;
-                }
-            }
-            if j + 3 <= bytes.len() && &bytes[j .. j + 3] == b"str" {
-                let after = j + 3;
-                let after_ok = after >= bytes.len() || !is_ident(bytes[after]);
-                if after_ok {
-                    let lifetime = core::str::from_utf8(&bytes[lifetime_start .. j])
-                        .unwrap_or("")
-                        .trim();
-                    if lifetime != "'static" {
-                        return true;
-                    }
-                }
-            }
+/// Whether `code` writes a reference to `str` that is not `'static`: `&str`, `&'a str`, `&mut str`
+/// and `&'a mut str` alike.
+fn contains_non_static_str_ref(code: &str) -> bool {
+    code.split('&').skip(1).any(|rest| {
+        // a reference is written `& 'lifetime mut type`, the middle two each optional
+        let mut rest = rest.trim_start();
+        let mut lifetime = "";
+        if let Some(name) = rest.strip_prefix('\'') {
+            let end = name.find(|c| !is_ident(c)).unwrap_or(name.len());
+            lifetime = &name[.. end];
+            rest = name[end ..].trim_start();
         }
-        i += 1;
-    }
-    false
+        rest = after_word(rest, "mut").map_or(rest, str::trim_start);
+        lifetime != "static" && after_word(rest, "str").is_some()
+    })
 }
 
-fn is_ident(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_'
+/// What follows `word` where `text` opens with it as a whole identifier.
+fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
+    text.strip_prefix(word)
+        .filter(|rest| !rest.starts_with(is_ident))
+}
+
+fn is_ident(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
