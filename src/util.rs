@@ -63,6 +63,20 @@ pub struct Category {
     pub owner: crate::nature::Owner,
 }
 
+/// The primitive names the numeric lints refuse, and the ones a const generic parameter may still
+/// be typed with.
+pub const BARE_PRIMITIVES: [&str; 15] = [
+    "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f32", "f64", "usize",
+    "isize", "bool",
+];
+
+/// The first of [`BARE_PRIMITIVES`] that `code` names, if it names one.
+///
+/// A literal suffix is not reached: `0u32` has a digit in front of the name.
+pub fn bare_primitive(code: &str) -> Option<&'static str> {
+    BARE_PRIMITIVES.into_iter().find(|p| names_type(code, p))
+}
+
 /// Slice of source for a node.
 pub fn txt<'a>(node: Node<'a>, src: &'a str) -> &'a str {
     &src[node.byte_range()]

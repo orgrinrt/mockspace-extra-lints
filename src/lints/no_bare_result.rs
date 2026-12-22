@@ -1,10 +1,10 @@
 //! Lint: no bare `Result<T, E>` anywhere in source. Use
 //! `notko::Outcome<T, E>` (cold path) or `notko::Just<T>` (hot path).
 //!
-//! Scans every non-comment, non-string line for the `Result` token
-//! as a type/path identifier. `fmt::Result`, `std::fmt::Result`,
-//! `io::Result`, `std::io::Result` are recognised and allowed (fixed-
-//! signature std trait-method parity).
+//! Scans every line of code, comments and the insides of literals aside, for
+//! the `Result` token as a type/path identifier. `fmt::Result`,
+//! `std::fmt::Result`, `io::Result`, `std::io::Result` are recognised and
+//! allowed (fixed-signature std trait-method parity).
 //!
 //! `#[optimize_for(...)]` rewrites `Result` to the correct fallibility
 //! tier at compile time via notko-macros. Attributed items should
@@ -15,7 +15,7 @@
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{categories, err_in_file, line_lint_allowed};
+use crate::util::categories;
 
 pub struct NoBareResult;
 
@@ -38,50 +38,12 @@ impl Lint for NoBareResult {
 
 impl CrateLint for NoBareResult {
     fn check(&self, ctx: &LintContext) -> Vec<LintError> {
-        // Only a crate of the stack that can name notko's types can be held to them.
-        if !crate::nature::is_held_to(ctx, categories::FALLIBILITY) {
-            return Vec::new();
-        }
-        if ctx.should_skip_proc_macro_source_lint() {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
-
-        let sources: Vec<(String, &str)> = if ctx.all_sources().is_empty() {
-            vec![("src/lib.rs".to_string(), ctx.source())]
-        } else {
-            ctx.all_sources()
-                .iter()
-                .map(|f| (f.rel_path.display().to_string(), f.text))
-                .collect()
-        };
-
-        for (rel_path, source) in sources {
-            for (idx, raw_line) in source.lines().enumerate() {
-                let trimmed = raw_line.trim_start();
-                if trimmed.starts_with("//") {
-                    continue;
-                }
-                if line_lint_allowed(raw_line, "no-bare-result") {
-                    continue;
-                }
-
-                let scan = strip_strings_and_chars(raw_line);
-                let scan = strip_line_comment(&scan);
-
-                if contains_bare_result(&scan) {
-                    out.push(err_in_file(
-                        ctx,
-                        &rel_path,
-                        idx + 1,
-                        "no-bare-result",
-                        "bare `Result`; use `notko::Outcome<T, E>` (cold) or `notko::Just<T>` (hot)".to_string(),
-                    ));
-                }
-            }
-        }
-
-        out
+        crate::code_lines::findings(ctx, "no-bare-result", categories::FALLIBILITY, |code| {
+            contains_bare_result(code).then(|| {
+                "bare `Result`; use `notko::Outcome<T, E>` (cold) or `notko::Just<T>` (hot)"
+                    .to_string()
+            })
+        })
     }
 }
 
@@ -127,59 +89,4 @@ fn is_path_prefixed(prefix: &[u8], mods: &[&str]) -> bool {
 
 fn is_ident(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
-}
-
-fn strip_strings_and_chars(line: &str) -> String {
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        let b = bytes[i];
-        if b == b'"' {
-            out.push('"');
-            i += 1;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                    continue;
-                }
-                if c == b'"' {
-                    out.push('"');
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-        } else if b == b'\'' {
-            out.push('\'');
-            i += 1;
-            let start = i;
-            while i < bytes.len() {
-                let c = bytes[i];
-                if c == b'\\' && i + 1 < bytes.len() {
-                    i += 2;
-                    continue;
-                }
-                if c == b'\'' && i != start {
-                    out.push('\'');
-                    i += 1;
-                    break;
-                }
-                i += 1;
-            }
-        } else {
-            out.push(b as char);
-            i += 1;
-        }
-    }
-    out
-}
-
-fn strip_line_comment(line: &str) -> String {
-    if let Some(idx) = line.find("//") {
-        line[.. idx].to_string()
-    } else {
-        line.to_string()
-    }
 }
