@@ -166,3 +166,37 @@ fn a_root_written_the_long_way_round_reaches_its_documents_and_one_outside_cites
         "the document outside the repository is not counted: {out}"
     );
 }
+
+#[test]
+fn many_citations_list_a_directory_once() {
+    let p = planted("listed");
+    let rows: Vec<String> = (0 .. 50).map(|n| format!("tenet::row_{n}")).collect();
+    let note = "research::t202611120700_data_ref_architecture::t017_shadow::the_shadow_tree";
+    let rows: Vec<(&str, &str)> = rows.iter().map(|q| (q.as_str(), note)).collect();
+    let before = mockspace_registry::dir_reads();
+    let out = output(&p.ask(&citing("provenance", &rows), &["shadow", "tree"])).to_string();
+    let read = mockspace_registry::dir_reads() - before;
+    assert_eq!(mark(&out, NOTE), "cited by 50 rows", "{out}");
+    assert_eq!(read, 2, "the root and the note's directory, each once");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_repository_reached_through_a_link_marks_what_it_cites() {
+    let p = planted("linked");
+    let link = p.repo.parent().unwrap().join("link");
+    std::os::unix::fs::symlink(&p.repo, &link).unwrap();
+    let through = Planted {
+        repo:  link,
+        index: p.index.clone(),
+    };
+    through.refresh();
+    let note = "research::t202611120700_data_ref_architecture::t017_shadow::the_shadow_tree";
+    let out = output(
+        &through.ask(&citing("provenance", &[("tenet::a", note)]), &[
+            "shadow", "tree",
+        ]),
+    )
+    .to_string();
+    assert_eq!(mark(&out, NOTE), "cited by 1 row", "{out}");
+}

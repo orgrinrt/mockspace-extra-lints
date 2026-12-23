@@ -239,3 +239,25 @@ fn a_comment_the_first_one_opens_is_read_from_where_it_opens() {
         quoted: "A rule holds. <!-- see".into(),
     });
 }
+
+#[test]
+fn a_comment_written_as_code_opens_nothing_and_the_citing_one_after_it_is_still_read() {
+    for words in [
+        "A comment opens with `<!--`.",
+        "It opens with ``<!-- ` `` and closes with `-->`.",
+        "A tick ` alone, then words.",
+        "An aside <!-- not a citation --> and words.",
+    ] {
+        assert_eq!(
+            against(&format!("{words} <!-- tenet::a_rule -->"), words),
+            Verdict::Exact,
+            "{words}"
+        );
+    }
+    // THE CONTROL: a citing comment that is itself code is what the line says.
+    let line = "Cite a row as `<!-- tenet::a_rule -->`";
+    assert!(matches!(
+        against(line, "Cite a row as"),
+        Verdict::Differs { .. }
+    ));
+}

@@ -8,7 +8,8 @@
 //! A document cites the row a passage states by a comment at the end of the line,
 //! `<!-- tenet::a_rule -->`, and the passage says the same with it and without it. A comment is one of
 //! these where everything in it is a reference as the reference syntax reads one, separated by commas or
-//! space, so any path of names counts, `std::fmt` among them. One saying anything more is words.
+//! space, so any path of lower-case names counts, `std::fmt` among them. One saying anything more is
+//! words.
 
 use mockspace_refnames::{root_in_host_naming, standard_names};
 use mockspace_registry::FileRef;
@@ -30,13 +31,44 @@ pub(crate) fn words_of(line: &str) -> &str {
     rest
 }
 
-/// The comment a line ends on, and what stands before it. A comment runs from the first `<!--` that no
-/// earlier comment holds, so one written inside another opens nothing.
+/// The comment a line ends on, and what stands before it. The line is read from its start, so a `<!--`
+/// in a code span or inside an earlier comment opens nothing.
 fn closing_comment(line: &str) -> Option<(&str, &str)> {
-    let open = line.trim_end().strip_suffix("-->")?;
-    let from = open.rfind("-->").map_or(0, |at| at + "-->".len());
-    let at = from + open[from ..].find("<!--")?;
-    Some((&open[.. at], &open[at + "<!--".len() ..]))
+    let line = line.trim_end();
+    let mut at = 0;
+    while let Some(step) = line[at ..].find(['`', '<']) {
+        let here = at + step;
+        let rest = &line[here ..];
+        at = if rest.starts_with('`') {
+            here + code_span(rest)
+        } else if let Some(comment) = rest.strip_prefix("<!--") {
+            let end = comment.find("-->")?;
+            if comment.len() == end + "-->".len() {
+                return Some((&line[.. here], &comment[.. end]));
+            }
+            here + "<!--".len() + end + "-->".len()
+        } else {
+            here + 1
+        };
+    }
+    None
+}
+
+/// How far the code span opening `text` reaches: to the end of the next run of as many backticks, or
+/// past its own run where none closes it, since the backticks are then words.
+fn code_span(text: &str) -> usize {
+    let run = |s: &str| s.len() - s.trim_start_matches('`').len();
+    let opened = run(text);
+    let mut at = opened;
+    while let Some(step) = text[at ..].find('`') {
+        let here = at + step;
+        let ticks = run(&text[here ..]);
+        if ticks == opened {
+            return here + ticks;
+        }
+        at = here + ticks;
+    }
+    opened
 }
 
 /// Whether a text names a row, or a place in a document by a heading, a line or a span of lines.

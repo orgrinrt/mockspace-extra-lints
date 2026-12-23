@@ -69,17 +69,14 @@ struct Options<'a> {
 impl<'a> Options<'a> {
     /// The arguments of a run, over the fields the project names: a flag given wins over them.
     fn read(args: &[&'a str], fields: &'a Fields) -> Result<Self, String> {
-        if let Some(key) = fields.unfit {
-            return Err(format!(
-                "`{key}` under `[tools.quote-check]` wants the name of one field"
-            ));
-        }
+        let [mut quote, mut doc, mut rev] =
+            [&fields.quote, &fields.doc, &fields.rev].map(Option::as_deref);
         let mut o = Self {
             namespace: "",
             source:    "",
-            quote:     &fields.quote,
-            doc:       &fields.doc,
-            rev:       &fields.rev,
+            quote:     "",
+            doc:       "",
+            rev:       "",
             base:      "",
             separator: "---",
             coverage:  false,
@@ -90,9 +87,9 @@ impl<'a> Options<'a> {
         while let Some(a) = it.next() {
             let mut value = |name: &str| it.next().ok_or_else(|| format!("`{name}` wants a value"));
             match a {
-                "--quote" => o.quote = value(a)?,
-                "--doc" => o.doc = value(a)?,
-                "--rev" => o.rev = value(a)?,
+                "--quote" => quote = Some(value(a)?),
+                "--doc" => doc = Some(value(a)?),
+                "--rev" => rev = Some(value(a)?),
                 "--base" => o.base = value(a)?,
                 "--separator" => o.separator = value(a)?,
                 "--within" => o.within = value(a)?,
@@ -103,6 +100,14 @@ impl<'a> Options<'a> {
                 plain => positional.push(plain),
             }
         }
+        let one = |field: Option<&'a str>, key: &str| {
+            field.ok_or_else(|| {
+                format!("`{key}` under `[tools.quote-check]` wants the name of one field")
+            })
+        };
+        o.quote = one(quote, QUOTE_KEY)?;
+        o.doc = one(doc, DOC_KEY)?;
+        o.rev = one(rev, REV_KEY)?;
         match positional.as_slice() {
             [ns, src] => {
                 o.namespace = ns;
@@ -128,22 +133,20 @@ const DOC_KEY: &str = "doc";
 /// The key of `[tools.quote-check]` that names the field holding the revision a row was read at.
 const REV_KEY: &str = "rev";
 
-/// The fields a project's rows keep the quote, its locator and its revision in.
+/// The fields a project's rows keep the quote, its locator and its revision in, each nothing where the
+/// project set its key to something that is no one name. A run says so, unless a flag names the field.
 struct Fields {
-    quote: String,
-    doc:   String,
-    rev:   String,
-    /// The key the project set to something that is no one name, which a run says before it reads.
-    unfit: Option<&'static str>,
+    quote: Option<String>,
+    doc:   Option<String>,
+    rev:   Option<String>,
 }
 
 impl Default for Fields {
     fn default() -> Self {
         Self {
-            quote: "quote".to_owned(),
-            doc:   "doc".to_owned(),
-            rev:   "rev".to_owned(),
-            unfit: None,
+            quote: Some("quote".to_owned()),
+            doc:   Some("doc".to_owned()),
+            rev:   Some("rev".to_owned()),
         }
     }
 }
@@ -204,10 +207,8 @@ impl Tool for QuoteCheck {
             (DOC_KEY, &mut self.fields.doc),
             (REV_KEY, &mut self.fields.rev),
         ] {
-            match (params.one(key), params.list(key)) {
-                (Some(name), _) => *field = name.to_owned(),
-                (None, Some(_)) => self.fields.unfit = Some(key),
-                (None, None) => {},
+            if params.list(key).is_some() {
+                *field = params.one(key).map(str::to_owned);
             }
         }
     }

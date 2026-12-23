@@ -132,12 +132,7 @@ fn a_field_named_by_a_list_is_refused_and_not_passed_over() {
         why.contains("`doc`") && why.contains("[tools.quote-check]"),
         "{why}"
     );
-    // THE CONTROL: the flag names the field for this run.
-    assert!(
-        Options::read(
-            &["tenet", "../clone", "--doc", "source"],
-            &configured(&[]).fields
-        )
-        .is_ok()
-    );
+    // THE CONTROL: a flag names the field for this run, over the list too.
+    let o = Options::read(&["tenet", "../clone", "--doc", "source"], &tool.fields).unwrap();
+    assert_eq!(o.doc, "source");
 }
