@@ -24,12 +24,13 @@
 //! - `no-bare-static-str` is not one of them. Its fix in a crate without `hilavitkutin-str` is to
 //!   gate the item behind `#[cfg(debug_assertions)]`, which needs nothing from another crate, so it
 //!   holds every crate of the stack and only its message reads the edge: `Str` where the crate has
-//!   it, the gate alone where it does not. A crate its workspace runs only at build time is the one it
-//!   leaves alone, by [`runs_only_at_build`]: none of its text reaches a binary. Every crate of the stack is a different set than it was,
+//!   it, the gate alone where it does not. Every crate of the stack is a different set than it was,
 //!   though, so its reach moves with the stack's: a `#![no_std]` crate on `hilavitkutin-str` alone
 //!   is now of the stack and held, and one whose only edge to the vocabulary is a build-dependency
 //!   no longer is. `no-std` and `no-alloc` read the attribute alone, since what they ask for,
 //!   `core` and storage that does not allocate, a `no_std` crate always has.
+//! - What a crate its workspace runs only at build time holds reaches no binary, and
+//!   `no-bare-static-str` leaves that crate alone, by [`runs_only_at_build`].
 //!
 //! The dependency test is one reading of the manifest, [`names_as_dependency`], used by both: by
 //! [`is_of_the_stack`] for the edge to the vocabulary and by [`reaches_the_owner`] for the edge to
@@ -47,9 +48,11 @@
 //! - `[build-dependencies]` do not: they build `build.rs`, and nothing of theirs is in scope in
 //!   `src/`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mockspace_lint_rules::LintContext;
+
+pub use build_time::runs_only_at_build;
 
 use crate::util::Category;
 
@@ -111,26 +114,33 @@ fn manifest<'a>(ctx: &LintContext<'a>) -> Option<&'a toml::Table> {
     read_toml(ctx, &ctx.crate_dir().join("Cargo.toml"))
 }
 
-/// The `[workspace.dependencies]` table a `workspace = true` entry of the crate inherits from, found
-/// as cargo finds the workspace: the directory `package.workspace` names, else the nearest manifest
-/// at or above the crate's own that declares `[workspace]`. Nothing where there is none.
+/// The `[workspace.dependencies]` table a `workspace = true` entry of the crate inherits from.
 fn workspace_dependencies<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<&'a toml::Table> {
-    let root = match own
+    workspace_root(ctx, own)?
+        .1
+        .get("workspace")
+        .and_then(|w| w.get("dependencies"))
+        .and_then(toml::Value::as_table)
+}
+
+/// The directory of the workspace the crate is in and its manifest, found as cargo finds it: the
+/// directory `package.workspace` names, else the nearest one at or above the crate whose manifest
+/// declares `[workspace]`. Nothing where there is none.
+fn workspace_root<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<(PathBuf, &'a toml::Table)> {
+    let named = own
         .get("package")
         .and_then(|p| p.get("workspace"))
-        .and_then(toml::Value::as_str)
-    {
-        Some(dir) => read_toml(ctx, &ctx.crate_dir().join(dir).join("Cargo.toml")),
+        .and_then(toml::Value::as_str);
+    let at = |dir: PathBuf| read_toml(ctx, &dir.join("Cargo.toml")).map(|m| (dir, m));
+    match named {
+        Some(dir) => at(ctx.crate_dir().join(dir)),
         None => {
             ctx.crate_dir()
                 .ancestors()
-                .filter_map(|dir| read_toml(ctx, &dir.join("Cargo.toml")))
-                .find(|m| m.contains_key("workspace"))
+                .filter_map(|dir| at(dir.to_path_buf()))
+                .find(|(_, m)| m.contains_key("workspace"))
         },
-    }?;
-    root.get("workspace")
-        .and_then(|w| w.get("dependencies"))
-        .and_then(toml::Value::as_table)
+    }
 }
 
 /// Whether the crate is of the stack: one of the vocabulary's own crates, or a `#![no_std]` crate
@@ -156,52 +166,6 @@ pub fn is_held_to(ctx: &LintContext, category: Category) -> bool {
 #[must_use]
 pub fn reaches_the_owner(ctx: &LintContext, owner: Owner) -> bool {
     manifest(ctx).is_some_and(|m| manifest_reaches(m, workspace_dependencies(ctx, m), owner))
-}
-
-/// Whether nothing the crate holds reaches a binary somebody ships: some crate of the workspace
-/// builds on it, and each one that does runs it at build time only, from its `build.rs` or as a
-/// procedural macro. A crate nobody in the workspace takes, one with a binary of its own, and one
-/// whose fellow crates cannot all be read say nothing of the kind, so none of them is taken for one.
-///
-/// An edge under `[dev-dependencies]` counts neither way, since a test is not shipped.
-#[must_use]
-pub fn runs_only_at_build(ctx: &LintContext) -> bool {
-    let Some(own) = manifest(ctx) else {
-        return false;
-    };
-    let ships = ["src/main.rs", "src/bin"]
-        .iter()
-        .any(|f| ctx.view().exists(ctx.crate_dir().join(f)))
-        || own.contains_key("bin");
-    let (Some(name), Some(beside), false) = (own_name(own), ctx.crate_dir().parent(), ships) else {
-        return false;
-    };
-    let workspace = workspace_dependencies(ctx, own);
-    let mut taken = false;
-    for fellow in ctx.all_crates() {
-        let Some(fellow) = read_toml(ctx, &beside.join(fellow).join("Cargo.toml")) else {
-            return false;
-        };
-        let takes = |kind| names_under(kind, fellow, workspace, |package| package == name);
-        if takes("dependencies") {
-            if !is_proc_macro(fellow) {
-                return false;
-            }
-            taken = true;
-        }
-        taken |= takes("build-dependencies");
-    }
-    taken
-}
-
-/// Whether the manifest declares its library a procedural macro, which the compiler loads and
-/// nothing links.
-fn is_proc_macro(manifest: &toml::Table) -> bool {
-    manifest
-        .get("lib")
-        .and_then(|lib| lib.get("proc-macro").or_else(|| lib.get("proc_macro")))
-        .and_then(toml::Value::as_bool)
-        .unwrap_or(false)
 }
 
 /// [`is_of_the_stack`] over a parsed manifest, the `[workspace.dependencies]` table it inherits
@@ -332,5 +296,6 @@ pub fn crate_prelude(source: &str) -> String {
     kept.join("\n")
 }
 
+mod build_time;
 #[cfg(test)]
 mod tests;

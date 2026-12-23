@@ -218,12 +218,13 @@ fn report_if_forbidden(
 
 fn type_is(text: &str, ty: &str) -> bool {
     let t = text.trim();
-    if ty == "&str" {
-        // the reference to the `str` itself, or one further in
-        return std::iter::successors(Some(t), |t| opened_reference(t).map(|(_, inner)| inner))
-            .any(|t| non_static_str_ref(t).is_some_and(str::is_empty));
-    }
-    t == ty
+    // a reference to a `str`, itself or behind others
+    let string = || {
+        std::iter::successors(Some(t), |t| opened_reference(t).map(|(_, inner)| inner))
+            .any(|t| non_static_str_ref(t).is_some_and(str::is_empty))
+    };
+    (ty == "&str" && string())
+        || t == ty
         || t.starts_with(&format!("{ty}<"))
         || t == format!("&{ty}")
         || t == format!("&mut {ty}")

@@ -240,11 +240,12 @@ fn a_string_reference_is_a_raw_field_however_it_is_written() {
     f: &'static str,
     g: &'a Str,
     h: &'a strand,
+    i: &'a *const &str,
 }
 struct T<'a>(&'a str, Width);
 ";
     let run: Run = |f| NoPublicRawField.check(&f.ctx());
-    assert_eq!(reported(run, source), BTreeSet::from([2, 3, 4, 5, 6, 11]));
+    assert_eq!(reported(run, source), BTreeSet::from([2, 3, 4, 5, 6, 10, 12]));
 }
 
 /// The trait lint reads the whole head of a method, and only the code in it.
