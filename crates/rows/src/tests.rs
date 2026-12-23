@@ -76,6 +76,9 @@ fn an_entry_beside_an_expression_keeps_its_comma() {
     assert_eq!(rows.list(&reg, "tenet::a", "rules_out"), ["x, y", "one, two", "z, w"]);
     let reg = joined("cites", "one, two");
     assert_eq!(rows.list(&reg, "tenet::a", "cites"), ["one", "two"], "no telling, so at the join");
+    let twice = read(&[("a.toml", "[[tenet]]\nid = \"a\"\ncites = [\"{{ e }}\", \"b\", \"{{ f }}\"]\n")]);
+    let reg = joined("cites", "a, b, b, z");
+    assert_eq!(twice.list(&reg, "tenet::a", "cites"), ["a", "b", "b", "z"], "nor here");
 }
 
 #[test]

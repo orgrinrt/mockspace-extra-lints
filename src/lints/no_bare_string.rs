@@ -14,6 +14,7 @@
 //! Where it applies is the crate's own nature, read by `crate::nature`, never a list.
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
+use tree_sitter::Node;
 
 use crate::code_lines::Line;
 use crate::util::{categories, is_ident_char, names_type, non_static_str_ref};
@@ -62,29 +63,53 @@ fn opens_non_static_str_ref(line: Line) -> bool {
 }
 
 /// Whether the line names the type `str` with no reference to it: owned, behind a raw pointer, as an
-/// argument of another type or of a bound, or alone. The parse tells the type from a variable and
-/// from the module of the same name, inside a macro call as well.
+/// argument of another type or of a bound, or alone.
 fn names_str_behind_no_reference(line: Line) -> bool {
     names_type(line.code, "str")
         && line.code.match_indices("str").any(|(at, word)| {
             let at = line.start + at;
+            let (before, after) = (&line.file[.. at], &line.file[at + word.len() ..]);
             line.tree
                 .root_node()
                 .descendant_for_byte_range(at, at + word.len())
-                .is_some_and(|node| node.kind() == "primitive_type" && node.byte_range().len() == word.len())
-                && !is_referred_to(&line.file[.. at])
+                .filter(|node| node.kind() == "primitive_type" && node.byte_range().len() == word.len())
+                .is_some_and(|node| !is_among_tokens(node) || is_a_type_among_tokens(before, after))
+                && !is_referred_to(before)
         })
 }
 
-/// Whether the code before a type ends in a reference to it, `&`, a lifetime and `mut` in that order,
-/// the last two each optional.
+/// Whether the node is in a macro's call or body or in an attribute, which the parse holds as tokens. It
+/// marks the word `str` there whatever it is: a type, the module, a variable or a field.
+fn is_among_tokens(node: Node) -> bool {
+    std::iter::successors(node.parent(), |n| n.parent()).any(|n| {
+        matches!(
+            n.kind(),
+            "token_tree" | "token_tree_pattern" | "token_repetition" | "token_repetition_pattern"
+        )
+    })
+}
+
+/// Whether a `str` among tokens stands where only a type does: in angle brackets, behind a raw pointer
+/// or as what is returned. In any other place it may as well be a variable, so it is left alone.
+fn is_a_type_among_tokens(before: &str, after: &str) -> bool {
+    let (before, after) = (before.trim_end(), after.trim_start());
+    let opened = ["<", "->", "*const", "*mut"].iter().any(|t| before.ends_with(t));
+    (opened || after.starts_with('>')) && !after.starts_with("::") && !after.starts_with('.')
+}
+
+/// Whether the code before a type ends in a reference the type is settled by: one written `&`, a
+/// lifetime and `mut` in that order, the last two each optional, which [`opens_non_static_str_ref`]
+/// reads, or one to a type in parentheses that is `'static`.
 fn is_referred_to(before: &str) -> bool {
-    let before = before.trim_end();
+    let direct = before.trim_end();
+    let before = direct.trim_end_matches(|c: char| c == '(' || c.is_whitespace());
     let before = before
         .strip_suffix("mut")
-        .filter(|rest| rest.ends_with(|c: char| c.is_whitespace() || c == '&' || c == '*'))
+        .filter(|rest| rest.ends_with(|c: char| c.is_whitespace() || c == '&'))
         .unwrap_or(before)
         .trim_end();
-    let name = before.trim_end_matches(is_ident_char);
-    name.strip_suffix('\'').unwrap_or(before).trim_end().ends_with('&')
+    let unnamed = before.trim_end_matches(is_ident_char);
+    let lifetime = &before[unnamed.len() ..];
+    let refers = unnamed.strip_suffix('\'').unwrap_or(before).trim_end().ends_with('&');
+    refers && (lifetime == "static" || !direct.ends_with('('))
 }

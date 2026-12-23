@@ -328,3 +328,21 @@ fn n(x: &'a
     let run: Run = |f| NoBareString.check(&f.ctx());
     assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 17]));
 }
+
+/// Among the tokens of a macro the word is a type only where nothing else can stand.
+#[test]
+fn a_str_among_a_macros_tokens_is_reported_only_where_it_is_a_type() {
+    let source = "fn a() { held!(Cow<'a, str>); }
+fn b() { held!(x as *const str); }
+macro_rules! c { () => { fn d() -> Box<str> {} } }
+fn e() { assert!(str::from_utf8(x).is_ok() && core::str::from_utf8(x).is_ok()); }
+fn f() { println!(\"{}\", str); assert_eq!(str.len(), 3); dbg!(self.str); }
+fn g() { vec![S { str: x }]; }
+#[case(str)]
+fn h(x: &'static (str), y: &'static mut (str)) {}
+fn i(x: &'a (str)) {}
+fn j(x: &'static fn(str)) {}
+";
+    let run: Run = |f| NoBareString.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 9, 10]));
+}

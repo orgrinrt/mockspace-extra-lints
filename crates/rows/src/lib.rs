@@ -161,7 +161,8 @@ impl Rows {
 
 /// `held` parted into as many entries as `written` has, each written one found where it stands. An
 /// entry holding an expression is held as its answer, so it reaches to the next written one. Nothing
-/// where the two do not match, or where an answer's end cannot be told: two such entries on end.
+/// where the two do not match, or where an answer's end cannot be told: two such entries on end,
+/// or the next written one found more than once.
 fn parted<'a>(held: &'a str, written: &[&str]) -> Option<Vec<&'a str>> {
     let mut out = Vec::with_capacity(written.len());
     let mut rest = held;
@@ -171,7 +172,11 @@ fn parted<'a>(held: &'a str, written: &[&str]) -> Option<Vec<&'a str>> {
             _ if !is_expression(entry) => rest.starts_with(entry).then_some(entry.len())?,
             None => rest.len(),
             Some(next) if is_expression(next) => return None,
-            Some(next) => rest.find(&format!("{JOIN}{next}"))?,
+            Some(next) => {
+                let next = format!("{JOIN}{next}");
+                let mut ends = rest.match_indices(&next).map(|(at, _)| at);
+                ends.next().filter(|_| ends.next().is_none())?
+            },
         };
         out.push(&rest[.. end]);
         rest = &rest[end ..];
