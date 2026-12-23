@@ -187,7 +187,7 @@ fn an_argument_the_scan_cannot_resolve_is_reported_with_its_file() {
 #[test]
 fn no_key_a_lint_reads_from_params_goes_unchecked_or_is_the_engines() {
     let mut paths = Vec::new();
-    sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lints"), &mut paths);
+    sources(&Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("src/lints"), &mut paths);
     let files: Vec<(String, String)> = paths
         .iter()
         .map(|p| {

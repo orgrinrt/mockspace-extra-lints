@@ -539,3 +539,21 @@ fn an_empty_link_clears_the_field_as_it_did_and_clearing_the_kind_is_refused() {
         "nothing is written"
     );
 }
+
+#[test]
+fn a_marker_in_a_script_with_no_extension_is_not_handed_over_and_holds_up_the_move() {
+    let s = Scratch::new();
+    pair(&s);
+    put(&s, "src/a.rs", "// §(old_work): one\n");
+    put(&s, "scripts/run", "#!/bin/sh\n# §(old_work): two\n");
+    let r = close_for(&s, "new_work");
+    let mockspace::tool::Outcome::Inconclusive { reason } = &r.outcome else {
+        panic!("{:?}", r.outcome);
+    };
+    assert!(reason.contains("scripts/run:2") && !reason.contains("src/a.rs"), "{reason}");
+    assert_eq!(read(&s, "src/a.rs"), t("// §(old_work): one\n"), "nothing is written");
+    put(&s, "scripts/run", "#!/bin/sh\n");
+    let r = close_for(&s, "new_work");
+    assert!(!matches!(r.outcome, mockspace::tool::Outcome::Inconclusive { .. }), "{:?}", r.outcome);
+    assert_eq!(read(&s, "src/a.rs"), t("// §(new_work): one\n"));
+}

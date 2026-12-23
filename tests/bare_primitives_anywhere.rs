@@ -17,6 +17,8 @@ use mockspace_extra_lints::lints::no_public_raw_field::NoPublicRawField;
 use mockspace_lint_rules::CrateLint;
 use mockspace_lint_rules::testkit::LintFixture;
 
+mod runner;
+
 /// A crate of arvo's family taking notko and the string crate, so every stack lint holds it whatever
 /// its root declares.
 const VOCABULARY_MANIFEST: &str = "[package]\nname = \"arvo-fixture\"\n\n[dependencies]\nnotko = \"0.1\"\nhilavitkutin-str = \"0.1\"\n";
@@ -95,7 +97,7 @@ fn arvo_types_only_fires_on_array_element_type() {
 #[test]
 fn arvo_types_only_accepts_allow_comment() {
     let src = "pub struct Handle(u32); // lint:allow(arvo-types-only) reason: rkyv Archived; tracked: #72\n";
-    let hits = ArvoTypesOnly.check(&ctx_with(src).ctx());
+    let hits = runner::found_by("arvo-types-only", &[ctx_with(src)]);
     assert!(hits.is_empty(), "lint:allow(arvo-types-only) must silence");
 }
 
@@ -149,7 +151,7 @@ fn no_bare_option_fires_on_struct_field() {
 #[test]
 fn no_bare_option_accepts_allow_comment() {
     let src = "fn iter() -> Option<u8> { None } // lint:allow(no-bare-option) reason: core::Iterator parity; tracked: #115\n";
-    let hits = NoBareOption.check(&ctx_with(src).ctx());
+    let hits = runner::found_by("no-bare-option", &[ctx_with(src)]);
     assert!(hits.is_empty(), "lint:allow must silence no-bare-option");
 }
 
@@ -237,7 +239,7 @@ fn no_public_raw_field_fires_on_tuple_struct() {
 #[test]
 fn no_public_raw_field_accepts_allow_comment() {
     let src = "pub struct H { v: u32 } // lint:allow(no-public-raw-field) reason: rkyv Archived; tracked: #72\n";
-    let hits = NoPublicRawField.check(&ctx_with(src).ctx());
+    let hits = runner::found_by("no-public-raw-field", &[ctx_with(src)]);
     assert!(
         hits.is_empty(),
         "lint:allow must silence no-public-raw-field"

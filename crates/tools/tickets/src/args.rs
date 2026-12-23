@@ -25,6 +25,7 @@ pub const ADD_FLAGS: &[&str] = &[
     "--needs",
     "--part-of",
     "--superseded-by",
+    "--holds-back",
     "--related",
     "--contracts",
     "--shows",
@@ -55,6 +56,7 @@ pub const MOVE_FLAGS: &[&str] = &[
     "--needs",
     "--part-of",
     "--superseded-by",
+    "--holds-back",
     "--tags",
     "--add-tags",
     "--remove-tags",
@@ -67,6 +69,48 @@ pub const MOVE_FLAGS: &[&str] = &[
     "--span",
     "--core",
     "--for",
+];
+
+/// The flags of `add` that write a field of the row as given: the flag, the field, and whether it holds
+/// many, written with commas. Each is in [`ADD_FLAGS`] too.
+const ADD_FIELDS: &[(&str, &str, bool)] = &[
+    ("--what", "what", false),
+    ("--needs", "needs", true),
+    ("--part-of", "part_of", false),
+    ("--superseded-by", "superseded_by", true),
+    ("--holds-back", "holds_back", true),
+    ("--related", "related", true),
+    ("--contracts", "contracts", true),
+    ("--shows", "shows", false),
+    ("--repos", "repos", true),
+    ("--branch", "branch", false),
+    ("--brief", "brief", false),
+    ("--session", "session", false),
+    ("--preview", "preview", true),
+    ("--tags", "tags", true),
+    ("--rank", "rank", false),
+    ("--set", "set", false),
+    ("--priority", "priority", false),
+    ("--choice", "choice", false),
+];
+
+/// The same of `move`, each in [`MOVE_FLAGS`] too.
+const MOVE_FIELDS: &[(&str, &str, bool)] = &[
+    ("--kind", "kind", false),
+    ("--related", "related", true),
+    ("--contracts", "contracts", true),
+    ("--shows", "shows", false),
+    ("--needs", "needs", true),
+    ("--part-of", "part_of", false),
+    ("--superseded-by", "superseded_by", true),
+    ("--holds-back", "holds_back", true),
+    ("--tags", "tags", true),
+    ("--branch", "branch", false),
+    ("--brief", "brief", false),
+    ("--session", "session", false),
+    ("--set", "set", false),
+    ("--priority", "priority", false),
+    ("--choice", "choice", false),
 ];
 
 /// Flags that take the word after them, for the listing.
@@ -147,29 +191,10 @@ pub fn add(args: &[&str]) -> Result<AddRequest, String> {
     }
     let f = &p.flags;
     let mut fields = BTreeMap::new();
-    for (flag, field, many) in [
-        ("--what", "what", false),
-        ("--needs", "needs", true),
-        ("--part-of", "part_of", false),
-        ("--superseded-by", "superseded_by", true),
-        ("--holds-back", "holds_back", true),
-        ("--related", "related", true),
-        ("--contracts", "contracts", true),
-        ("--shows", "shows", false),
-        ("--repos", "repos", true),
-        ("--branch", "branch", false),
-        ("--brief", "brief", false),
-        ("--session", "session", false),
-        ("--preview", "preview", true),
-        ("--tags", "tags", true),
-        ("--rank", "rank", false),
-        ("--set", "set", false),
-        ("--priority", "priority", false),
-        ("--choice", "choice", false),
-    ] {
+    for (flag, field, many) in ADD_FIELDS {
         if let Some(v) = f.get(flag) {
-            let values = if many { list(Some(v)) } else { vec![(*v).to_string()] };
-            fields.insert(field.to_string(), values);
+            let values = if *many { list(Some(v)) } else { vec![(*v).to_string()] };
+            fields.insert((*field).to_string(), values);
         }
     }
     if let Some(v) = f.get("--options") {
@@ -215,27 +240,11 @@ pub fn move_(args: &[&str]) -> Result<MoveRequest, String> {
         },
     };
     let mut links = BTreeMap::new();
-    for (flag, field, many) in [
-        ("--kind", "kind", false),
-        ("--related", "related", true),
-        ("--contracts", "contracts", true),
-        ("--shows", "shows", false),
-        ("--needs", "needs", true),
-        ("--part-of", "part_of", false),
-        ("--superseded-by", "superseded_by", true),
-        ("--holds-back", "holds_back", true),
-        ("--tags", "tags", true),
-        ("--branch", "branch", false),
-        ("--brief", "brief", false),
-        ("--session", "session", false),
-        ("--set", "set", false),
-        ("--priority", "priority", false),
-        ("--choice", "choice", false),
-    ] {
+    for (flag, field, many) in MOVE_FIELDS {
         if let Some(v) = p.flags.get(flag) {
-            let values = if many { list(Some(v)) } else { vec![(*v).to_string()] };
+            let values = if *many { list(Some(v)) } else { vec![(*v).to_string()] };
             links.insert(
-                field.to_string(),
+                (*field).to_string(),
                 values.into_iter().filter(|x| !x.is_empty()).collect(),
             );
         }
@@ -385,4 +394,23 @@ pub fn tickets(args: &[&str]) -> Result<ListRequest, String> {
             fetch: !p.bare.contains(&"--no-fetch"),
         },
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_flag_that_writes_a_field_takes_the_word_after_it() {
+        for (flag, field, _) in ADD_FIELDS {
+            let r = add(&["a title", flag, "word"]).unwrap_or_else(|e| panic!("{flag}: {e}"));
+            assert_eq!(r.title, "a title", "{flag}");
+            let held = r.fields.get(*field);
+            assert_eq!(held, Some(&vec!["word".to_string()]), "{flag}");
+        }
+        for (flag, field, _) in MOVE_FIELDS {
+            let r = move_(&["a-ticket", flag, "word"]).unwrap_or_else(|e| panic!("{flag}: {e}"));
+            assert_eq!(r.links.get(*field), Some(&vec!["word".to_string()]), "{flag}");
+        }
+    }
 }

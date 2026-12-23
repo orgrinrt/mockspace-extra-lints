@@ -15,6 +15,8 @@ use mockspace_extra_lints::lints::re_export_foreign_names::ReExportForeignNames;
 use mockspace_lint_rules::testkit::LintFixture;
 use mockspace_lint_rules::{CrateLint, Lint};
 
+mod runner;
+
 /// A crate of several files, with `deps` as the manifest names them.
 /// `files[0]` is the root, as the engine documents.
 fn ctx_over(files: &[(&str, &str)], deps: &[&str], siblings: &[&str]) -> LintFixture {
@@ -496,8 +498,16 @@ fn a_local_binding_of_the_same_name_in_another_module_does_not_hide_a_foreign_on
 
 #[test]
 fn an_allow_on_the_signature_line_silences_it() {
-    let src = "use riimu_face::Face;\npub fn measure(face: &Face) {} // lint:allow(re-export-foreign-names) reason: boundary\n";
-    assert!(findings(src).is_empty());
+    let lines = |marker: &str| -> Vec<usize> {
+        let src = format!("use riimu_face::Face;\npub fn measure(face: &Face) {{}} {marker}\n");
+        let krate = ctx_over(&[("src/lib.rs", &src)], &["riimu-face"], &[]);
+        runner::found_by("re-export-foreign-names", &[krate])
+            .iter()
+            .map(|e| e.line)
+            .collect()
+    };
+    assert_eq!(lines("// lint:allow(re-export-foreign-names) reason: boundary"), [0usize; 0]);
+    assert_eq!(lines(""), [2], "the control");
 }
 
 #[test]

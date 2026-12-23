@@ -6,10 +6,11 @@
 //!
 //! Where it applies is the crate's own nature, read by `crate::nature`, never a list.
 
+use mockspace_extra_mask::masked;
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
 use crate::nature::declares_no_std;
-use crate::util::{err, line_lint_allowed};
+use crate::util::err;
 
 pub struct NoStd;
 
@@ -32,13 +33,7 @@ impl CrateLint for NoStd {
         }
 
         // Flag per-line `std::*` and `use std::`.
-        for (idx, line) in ctx.source().lines().enumerate() {
-            if line.trim_start().starts_with("//") {
-                continue;
-            }
-            if line_lint_allowed(line, "no-std") {
-                continue;
-            }
+        for (idx, line) in masked(ctx.source()).lines().enumerate() {
             let has_use_std = line.contains("use std::");
             let has_std_path =
                 line.contains(" std::") || line.starts_with("std::") || line.contains("(std::");

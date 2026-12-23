@@ -94,7 +94,7 @@ fn a_files_key_moves_with_the_rules_so_a_tenet_ruling_out_another_word_judges_ev
     // Mutation: the key leaves the rules out, so a finding saved under one set of words replays under another.
     let d = repo();
     let keys = |reg: &RegistryView| -> Vec<String> {
-        scanned_files(&Reading::new(&d).view(), &d, &retiring(reg), &layout())
+        scanned_files(&Reading::new(&d).view(), &d, &retiring(reg, &Rows::default()), &layout())
             .into_iter()
             .map(|f| f.key)
             .collect()
@@ -317,4 +317,23 @@ fn a_demoted_or_held_tenet_rules_nothing_out_and_the_same_row_ratified_or_stampe
         assert_eq!(found.len(), 1, "{bound}: {found:?}");
         assert!(found[0].message.contains("there_is_no_quillfern"), "{bound}");
     }
+}
+
+#[test]
+fn an_entry_holding_a_comma_rules_out_the_whole_of_it_and_no_part() {
+    let d = scratch("retired-word-comma");
+    let ruled = "the fold runs per (phase, morsel), not per frame";
+    write(
+        &d,
+        "mock/registry/tenet/fold.toml",
+        &format!("[[tenet]]\nid = \"there_is_no_fold\"\nrules_out = [\"{ruled}\", \"quillfern\"]\n"),
+    );
+    let reg = view(&[("tenet::there_is_no_fold", &[("rules_out", &format!("{ruled}, quillfern"))])]);
+    let doc = "a morsel of bread\n\nthe fold runs per (phase, morsel), not per frame\n\na quillfern\n";
+    write(&d, "mock/crates/kaski-a/DESIGN.md.tmpl", doc);
+    let lines: Vec<usize> = checked(&d, &reg, &config(&[]), &Change::default())
+        .iter()
+        .map(|e| e.line)
+        .collect();
+    assert_eq!(lines, [3, 5]);
 }

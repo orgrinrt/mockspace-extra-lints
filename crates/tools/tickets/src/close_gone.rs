@@ -23,8 +23,8 @@ pub struct Sweep<'a> {
     pub at:        &'a str,
     /// The open ticket that takes over the markers citing each ticket closed, where one is named.
     pub successor: Option<&'a str>,
-    /// Whether a live marker cites this ticket. Closing a cited ticket with no successor would make the
-    /// lint on markers refuse them on every branch that merges the move, so it is left open.
+    /// Whether a live marker would be left citing this ticket, the ones a successor takes over aside. The
+    /// lint on markers would refuse it on every branch that merges the move, so the ticket is left open.
     pub cited:     &'a dyn Fn(&str) -> bool,
 }
 
@@ -67,7 +67,7 @@ pub fn close_gone(
         }
         for c in next {
             tried.push(c.ticket.clone());
-            if sweep.successor.is_none() && (sweep.cited)(&c.ticket) {
+            if (sweep.cited)(&c.ticket) {
                 done.left.push(c.ticket);
                 continue;
             }

@@ -17,9 +17,22 @@ use ticket_model::model::Fields;
 
 use crate::write::{self, AddRequest, MoveRequest};
 
-/// The repository root, from this crate's manifest.
+/// The repository root, from the manifest directory cargo runs the tests of, this crate's or another's.
+///
+/// It is read as the tests run and not as they are built: two checkouts building into one directory
+/// share a test binary where their sources are the same, and a path built into it is the first
+/// checkout's, which may be gone.
+///
+/// # Panics
+///
+/// Where cargo does not run the tests, or runs them outside the repository.
 pub fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..")
+    let package = std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo runs the tests");
+    Path::new(&package)
+        .ancestors()
+        .find(|dir| dir.join("registry/ticket/states.toml").is_file())
+        .expect("a package of the repository")
+        .to_path_buf()
 }
 
 /// The vocabulary the pack ships, `registry/` at its root, which a consumer copies into its own

@@ -11,8 +11,9 @@
 //! What owes work is written down where it is, as a marker in the code or a candidate file in the
 //! research, and a person comes to it by finding it. This files each as a ticket on the registry,
 //! groups the markers that say one thing under one ticket, rewrites each marker to name its ticket,
-//! and closes the tickets it filed whose markers are gone. A second run with nothing changed writes
-//! nothing. The reading of a marker is `fixme_markers` of the registry lints, which the lint that refuses a
+//! and closes the tickets it filed whose markers are gone. A script with no extension is read and never
+//! rewritten, since a tool declares what it writes by pattern: its uncited markers are said and left. A
+//! second run with nothing changed writes nothing. The reading of a marker is `fixme_markers` of the registry lints, which the lint that refuses a
 //! marker with no ticket reads by too. Who holds what is filed is `holder` in `[tools.owed]`, and the
 //! content directories a marker's area is named by are its `content_dirs`.
 
@@ -136,7 +137,7 @@ impl Tool for Owed {
     }
 
     fn help(&self) -> &'static str {
-        "Reads every authored file for placeholder markers, and the research for candidate files. A marker that cites no ticket is grouped with the markers that say the same, a task is filed for the group on the registry, in the backlog and held by the `holder` of `[tools.owed]`, nobody where it names none, and the marker is rewritten to cite it, keeping its reason. A canon silence, a tag of `maintainer` or of a name in `maintainer_names`, and a candidate file are tasks too, never questions: the task says somebody is to evaluate each marker against the code and the canon, and the list gives each marker with its file and line as it stood then. A marker an earlier run listed on a ticket cites that ticket again and files nothing, whatever line it has moved to. A ticket this filed whose markers are all gone is closed, a task as done and a question filed before this as dropped. Silent when there is nothing to do. `--dry` says what it would do and writes nothing, `--only` takes comma separated patterns, `*` standing for any run of characters, and limits the run to the files they match, so nothing is closed, and `--no-fetch` does not fetch the trunk to say whether the tree is behind it."
+        "Reads every authored file for placeholder markers, and the research for candidate files. A marker that cites no ticket is grouped with the markers that say the same, a task is filed for the group on the registry, in the backlog and held by the `holder` of `[tools.owed]`, nobody where it names none, and the marker is rewritten to cite it, keeping its reason. A canon silence, a tag of `maintainer` or of a name in `maintainer_names`, and a candidate file are tasks too, never questions: the task says somebody is to evaluate each marker against the code and the canon, and the list gives each marker with its file and line as it stood then. A marker an earlier run listed on a ticket cites that ticket again and files nothing, whatever line it has moved to. A ticket this filed whose markers are all gone is closed, a task as done and a question filed before this as dropped. A marker in a script with no extension is never rewritten: one that cites no ticket is named and nothing is filed for it, and one that cites a ticket or is listed on one keeps it open. Silent otherwise when there is nothing to do. `--dry` says what it would do and writes nothing, `--only` takes comma separated patterns, `*` standing for any run of characters, and limits the run to the files they match, so nothing is closed, and `--no-fetch` does not fetch the trunk to say whether the tree is behind it."
     }
 
     fn run(&self, ctx: &ToolContext<'_>) -> ToolReport {
@@ -163,10 +164,6 @@ impl Owed {
         };
         // a ticket the registry withholds is said before the answer, never left out without a word
         let said = tickets::said_lines(&store.withheld_lines());
-        let saying = |mut r: ToolReport| {
-            r.output.insert_str(0, &said);
-            r
-        };
         let wanted = |rel: &str| args.only.is_empty() || args.only.iter().any(|p| glob(p, rel));
         let mut files = Vec::new();
         let mut candidates = Vec::new();
@@ -227,6 +224,20 @@ impl Owed {
             names:          &self.names,
             full:           args.only.is_empty(),
         });
+        let left: String = plan
+            .left
+            .iter()
+            .map(|&(f, m)| {
+                format!(
+                    "{}:{} is left alone: `owed` rewrites no file without an extension\n",
+                    files[f].rel, files[f].markers[m].line
+                )
+            })
+            .collect();
+        let saying = |mut r: ToolReport| {
+            r.output.insert_str(0, &format!("{said}{left}"));
+            r
+        };
         if plan.is_empty() {
             return saying(ToolReport::reported("", examined));
         }

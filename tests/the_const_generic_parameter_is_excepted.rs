@@ -17,6 +17,8 @@ use mockspace_extra_lints::lints::no_public_raw_field::NoPublicRawField;
 use mockspace_lint_rules::testkit::LintFixture;
 use mockspace_lint_rules::{CrateLint, LintError};
 
+mod runner;
+
 /// A crate of one file, named and prefixed the way the checks below expect, and of the stack's
 /// vocabulary by its manifest so the stack lints hold it.
 fn fixture(source: &str) -> LintFixture {
@@ -232,10 +234,12 @@ fn every_reported_line_is_reported_once() {
 
 #[test]
 fn the_allow_marker_still_silences_a_refused_position() {
-    assert!(lines(
-        "pub struct Handle(u32); // lint:allow(arvo-types-only, no-bare-numeric) reason: probe; tracked: #1\n"
-    )
-    .is_empty());
+    let marked = "pub struct Handle(u32); // lint:allow(arvo-types-only, no-bare-numeric) reason: probe; tracked: #1\n";
+    for lint in ["arvo-types-only", "no-bare-numeric"] {
+        assert!(runner::found_by(lint, &[fixture(marked)]).is_empty(), "{lint}");
+        let bare = runner::found_by(lint, &[fixture("pub struct Handle(u32);\n")]);
+        assert_eq!(bare.len(), 1, "the control: {lint}");
+    }
 }
 
 // ---- the neighbouring lint is not loosened -------------------------------

@@ -242,3 +242,80 @@ fn kinds_follow_the_extension_and_a_shebang() {
 fn layout() -> crate::layout::Layout {
     crate::layout::Layout::new("mock", crate::layout::ContentDirs::new(&["content"]))
 }
+
+#[test]
+fn a_mention_wrapped_to_the_start_of_a_line_is_not_a_marker() {
+    // the sentence runs on from the line above, so the word opens the line and nothing else
+    let wrapped = [
+        ("//! These are marked where they are, §(an_id) below and\n//! §(an_id) in run_fused.rs.\n", Kind::Slashes),
+        ("    // the gaps are listed under the\n    // §(an_id), §(another) with the rest\n", Kind::Slashes),
+        ("# the step is kept with an\n# §(an_id) in the other file\n", Kind::Hash),
+        ("# the step is kept by the\n# §(an_id) in the other file\nkey = 1\n", Kind::Toml),
+        ("The gaps are marked in the code and\n§(an_id) and named there.\n", Kind::Prose),
+    ];
+    for (text, kind) in wrapped {
+        assert!(scan(&t(text), kind).is_empty(), "{text}");
+    }
+}
+
+#[test]
+fn a_marker_that_lost_its_colon_is_one_unless_the_line_above_is_left_hanging() {
+    let slashes = [
+        // the comment opens with it, or the line above is no comment or an empty one
+        ("// §(an_id) fix this\n", 1),
+        ("let a = 1;\n// §(an_id) fix this\n", 1),
+        ("// the pool of the\n//\n// §(an_id) fix this\n", 1),
+        // the line above says something of its own, with a full stop or with none
+        ("// The pool is small.\n// §(an_id) fix this\n", 1),
+        ("// set up the pool\n// §(an_id) fix this\n", 1),
+        ("// set up the pool\n// §(canon silent) fix this\n", 1),
+        ("//-------------\n// §(op) fix this\n", 1),
+        ("// two roofs fit and nothing says which\n// §(op) fix this\n", 1),
+        ("// drawn only where the player can see\n// §(op) fix this\n", 1),
+        ("// the type the row is read as\n// §(op) fix this\n", 1),
+        ("// Plan A\n// §(op) fix this\n", 1),
+        ("// the option of plan a\n// §(op) fix this\n", 1),
+        ("// the pool under logical AND\n// §(op) fix this\n", 1),
+        ("// see\n// §(op) fix this\n", 1),
+        ("// §(an_id) fix this\n// §(another) fix that\n", 2),
+        ("// §(an_id): the roof is flat\n// for now\n// §(another) fix that\n", 2),
+        // a word with no tag is a marker wherever it opens a line, and so is one with its colon
+        ("// set up the pool of the\n// § fix this\n", 1),
+        ("// set up the pool of the\n// §(an_id): fix this\n", 1),
+        // a comment of another kind above is another comment
+        ("/// the pool of the\n// §(an_id) fix this\n", 1),
+    ];
+    let hash = [
+        ("#!/bin/sh\n# §(op) fix this\n", 1),
+        ("# - an\n# §(op) fix this\n", 1),
+        ("# key = 1\n# §(op) fix this\n", 1),
+    ];
+    let prose = [
+        ("- an item about the\n- §(op) fix this\n", 1),
+        ("the paragraph of the\n<!-- §(op) fix this -->\n", 1),
+        ("<div>\n§(op) fix this\n", 1),
+    ];
+    let all = slashes.iter().map(|c| (c, Kind::Slashes));
+    let all = all.chain(hash.iter().map(|c| (c, Kind::Hash)));
+    for ((text, markers), kind) in all.chain(prose.iter().map(|c| (c, Kind::Prose))) {
+        assert_eq!(scan(&t(text), kind).len(), *markers, "{text}");
+    }
+}
+
+#[test]
+fn a_wrapped_mention_is_part_of_the_reason_of_the_marker_above_it() {
+    let m = one("// §(an_id): the roof is a stand-in, as is\n// the wall, and\n// §(other) says why\n", Kind::Slashes);
+    assert_eq!(m.reason, t("the roof is a stand-in, as is the wall, and §(other) says why"));
+}
+
+#[test]
+fn a_tool_declares_every_file_it_rewrites_and_leaves_a_script_with_no_extension() {
+    for (ext, _) in EXTENSIONS {
+        for rel in [format!("a.{ext}"), format!(".cargo/a.{ext}"), format!("linux/crates/a/src/a.{ext}")] {
+            assert!(rewritable(&rel), "{rel}");
+        }
+    }
+    assert_eq!(WRITES.len(), EXTENSIONS.len());
+    assert!(!rewritable("scripts/run"));
+    assert!(!rewritable("a.lock"));
+}

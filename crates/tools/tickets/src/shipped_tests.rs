@@ -130,3 +130,10 @@ fn the_fields_a_question_and_a_comment_need_are_declared() {
         assert!(note.contains(f), "`note` does not declare `{f}`");
     }
 }
+
+#[test]
+fn the_shipped_rows_are_read_from_the_checkout_the_tests_run_in() {
+    let package = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let here = package.join("../../..").canonicalize().unwrap();
+    assert_eq!(crate::testkit::repo_root().canonicalize().unwrap(), here);
+}

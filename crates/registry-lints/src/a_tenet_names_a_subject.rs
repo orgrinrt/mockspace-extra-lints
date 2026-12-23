@@ -13,7 +13,7 @@ use std::path::Path;
 
 use mockspace::{Lint, LintError, RepoContext, RepoLint, Severity, View};
 
-use crate::canon_rows::{finding, written_tenets};
+use crate::canon_rows::tenet_rows;
 
 pub fn repo_lint() -> Box<dyn RepoLint> {
     Box::new(ATenetNamesASubject)
@@ -40,32 +40,22 @@ impl RepoLint for ATenetNamesASubject {
 }
 
 fn check(view: &View<'_>, mock_dir: &Path, reg: &mockspace::RegistryView) -> Vec<LintError> {
-    let registry = mock_dir.join("registry");
     let is_subject = |s: &str| reg.row(&format!("subject::{s}")).is_some();
-    let mut out = Vec::new();
-    for w in written_tenets(view, &registry) {
-        // where to look for it, and nothing more
-        let shown = w
-            .file
-            .strip_prefix(mock_dir)
-            .unwrap_or(&w.file)
-            .display()
-            .to_string();
-        let Some(subject) = w.subject.as_deref() else {
-            out.push(finding(
-                NAME,
-                format!("`tenet::{}` (in `{shown}`) names no subject; give it `subject = \"<subject>\"`", w.id),
-            ));
-            continue;
-        };
-        if !is_subject(subject) {
-            out.push(finding(
-                NAME,
-                format!("`tenet::{}` (in `{shown}`) names `{subject}`, which is not a subject; name a `subject` row, or add the subject", w.id),
-            ));
-        }
-    }
-    out
+    let rows = tenet_rows(view, mock_dir);
+    // every row a file writes, a second one by the same id among them, each judged where it stands
+    rows.iter()
+        .filter_map(|row| {
+            let q = &row.name;
+            let message = match row.text("subject") {
+                None => format!("`{q}` names no subject; give it `subject = \"<subject>\"`"),
+                Some(subject) if !is_subject(subject) => format!(
+                    "`{q}` names `{subject}`, which is not a subject; name a `subject` row, or add the subject"
+                ),
+                Some(_) => return None,
+            };
+            Some(row.finding(NAME, message))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -148,5 +138,26 @@ mod tests {
             }),
             "{f:?}"
         );
+    }
+    #[test]
+    fn a_second_row_by_the_same_id_is_reported_where_it_stands() {
+        let d = scratch("names-twice");
+        write(&d, "registry/x.toml", "[[tenet]]\nid = \"a\"\nsubject = \"sky\"\n");
+        write(&d, "registry/y.toml", "\n[[tenet]]\nid = \"a\"\n");
+        let r = reg();
+        let f = check(&ATenetNamesASubject, &d, &r);
+        assert_eq!(f.len(), 1, "{f:?}");
+        assert_eq!((f[0].path.as_deref(), f[0].line), (Some("registry/y.toml"), 2));
+    }
+
+    #[test]
+    fn a_quote_over_lines_that_writes_like_a_field_is_no_field() {
+        let d = scratch("names-quote");
+        write(
+            &d,
+            "registry/x.toml",
+            "[[tenet]]\nid = \"a\"\nwhat = \"\"\"\nsubject = \"nowhere\"\n\"\"\"\nsubject = \"sky\" # up there\n",
+        );
+        assert!(findings(&d).is_empty(), "{:?}", findings(&d));
     }
 }

@@ -35,12 +35,13 @@
 //!
 //! Where it applies is the crate's own nature, read by `crate::nature`, never a list: every crate
 //! of the stack, since the gate needs no other crate. Whether the crate reaches `hilavitkutin-str`
-//! decides only whether the finding offers `Str`.
+//! decides only whether the finding offers `Str`. A crate the workspace runs only at build time, from
+//! a `build.rs` or as part of a procedural macro, puts no text into a binary and is left alone.
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 use tree_sitter::Node;
 
-use crate::util::{categories, err_in_file, line_lint_allowed, txt};
+use crate::util::{categories, err_in_file, last_segment, txt};
 
 pub struct NoBareStaticStr;
 
@@ -74,6 +75,10 @@ impl CrateLint for NoBareStaticStr {
         // home and its own internals are the legitimate site for static
         // string tables.
         if ctx.introduces(categories::STATIC_STRING.name) {
+            return Vec::new();
+        }
+        // The ban keeps text out of a binary, and nothing of this crate reaches one.
+        if crate::nature::runs_only_at_build(ctx) {
             return Vec::new();
         }
         // The gate is the fix everywhere; `Str` is one only where the
@@ -114,22 +119,19 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
                     // `cfg(debug_assertions)` gate.
                     if !is_debug_gated(node, source) {
                         let line = node.start_position().row + 1;
-                        let raw_line = source.lines().nth(node.start_position().row).unwrap_or("");
-                        if !line_lint_allowed(raw_line, "no-bare-static-str") {
-                            let name = node
-                                .child_by_field_name("name")
-                                .map(|n| txt(n, source).to_string())
-                                .unwrap_or_else(|| "<anon>".to_string());
-                            let keyword =
-                                if node.kind() == "const_item" { "const" } else { "static" };
-                            out.push(err_in_file(
-                                ctx,
-                                rel_path,
-                                line,
-                                "no-bare-static-str",
-                                format!("bare `str` in `{keyword} {name}`; {fix}"),
-                            ));
-                        }
+                        let name = node
+                            .child_by_field_name("name")
+                            .map(|n| txt(n, source).to_string())
+                            .unwrap_or_else(|| "<anon>".to_string());
+                        let keyword =
+                            if node.kind() == "const_item" { "const" } else { "static" };
+                        out.push(err_in_file(
+                            ctx,
+                            rel_path,
+                            line,
+                            "no-bare-static-str",
+                            format!("bare `str` in `{keyword} {name}`; {fix}"),
+                        ));
                     }
                 }
         },
@@ -147,10 +149,10 @@ fn walk(node: Node, source: &str, rel_path: &str, fix: &str, out: &mut Vec<LintE
 ///
 /// Some places name a type the value does not keep: what a `fn` type or a trait object is called
 /// with, what a `PhantomData` stands for, the self type of a qualified path such as
-/// `<str as Trait>::Out`, and the expression that sizes an array.
+/// `<str as Trait>::Out`, the expression that sizes an array and the block of a braced const argument.
 fn holds_str(ty: Node, source: &str) -> bool {
     match ty.kind() {
-        "function_type" | "dynamic_type" | "abstract_type" | "bracketed_type" => false,
+        "function_type" | "dynamic_type" | "abstract_type" | "bracketed_type" | "block" => false,
         "primitive_type" | "type_identifier" => txt(ty, source) == "str",
         "array_type" => ty
             .child_by_field_name("element")
@@ -158,7 +160,7 @@ fn holds_str(ty: Node, source: &str) -> bool {
         "generic_type"
             if ty
                 .child_by_field_name("type")
-                .is_some_and(|name| txt(name, source).ends_with("PhantomData")) =>
+                .is_some_and(|name| last_segment(name, source) == "PhantomData") =>
         {
             false
         },

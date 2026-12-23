@@ -14,9 +14,10 @@ use std::path::Path;
 
 use mockspace::RegistryView;
 use registry_lints::standing::{STAMPED, Standing};
+use rows::Rows;
 
 use crate::layout::Layout;
-use crate::rows::{Tenet, subjects, tenets};
+use crate::rows::{Tenet, subjects, tenets_as_written};
 use crate::scope::Scope;
 use crate::tree::mentions;
 use crate::{VERBS, reference};
@@ -40,7 +41,17 @@ pub fn answer(
     scope: &Scope,
 ) -> Result<(String, usize), String> {
     // `show` and `citers` ask for one row and need no tenet list
-    let all = if matches!(verb, "show" | "citers") { Vec::new() } else { tenets(reg) };
+    let reading = mockspace::reading::Reading::new(repo);
+    let written = if matches!(verb, "show" | "citers") {
+        Rows::none()
+    } else {
+        Rows::read(&reading.view(), &repo.join(layout.in_mock("registry")), &["tenet"])
+    };
+    let all = if matches!(verb, "show" | "citers") {
+        Vec::new()
+    } else {
+        tenets_as_written(reg, &written)
+    };
     let mut examined = all.len();
     let want = |what: &str| term.ok_or_else(|| format!("`canon {verb}` wants {what}"));
     let (mut text, shown) = match verb {

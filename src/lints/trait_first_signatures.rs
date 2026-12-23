@@ -12,7 +12,7 @@
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 use tree_sitter::Node;
 
-use crate::util::{err, for_each_fn, is_public, line_lint_allowed, names_type, txt};
+use crate::util::{err, for_each_fn, is_public, names_type, txt};
 
 pub struct TraitFirstSignatures;
 
@@ -32,26 +32,20 @@ impl CrateLint for TraitFirstSignatures {
             return Vec::new();
         }
         let mut out = Vec::new();
+        // the mask keeps every offset, so a node's range reads the same code in it
+        let code = mockspace_extra_mask::masked(ctx.source());
         for_each_fn(ctx.tree().root_node(), |node| {
             if !is_public(node, ctx.source()) {
                 return;
             }
-            check_fn(node, ctx, &mut out);
+            check_fn(node, ctx, &code, &mut out);
         });
         out
     }
 }
 
-fn check_fn(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
+fn check_fn(node: Node, ctx: &LintContext, code: &str, out: &mut Vec<LintError>) {
     let line = node.start_position().row + 1;
-    let src_line = ctx
-        .source()
-        .lines()
-        .nth(node.start_position().row)
-        .unwrap_or("");
-    if line_lint_allowed(src_line, "trait-first-signatures") {
-        return;
-    }
 
     let name = node
         .child_by_field_name("name")
@@ -60,7 +54,7 @@ fn check_fn(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
 
     // Return-type containers.
     if let Some(ret) = node.child_by_field_name("return_type") {
-        let text = txt(ret, ctx.source());
+        let text = txt(ret, code);
         for ty in &["Vec<", "HashMap<", "BTreeMap<", "HashSet<", "VecDeque<"] {
             if names_type(text, ty) {
                 out.push(err(
@@ -76,7 +70,7 @@ fn check_fn(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
 
     // Parameter containers by value.
     if let Some(params) = node.child_by_field_name("parameters") {
-        let text = txt(params, ctx.source());
+        let text = txt(params, code);
         // Heuristic: `: Vec<` as a parameter type → suggest impl IntoIterator.
         for ty in &[": Vec<", ": HashMap<", ": BTreeMap<", ": HashSet<", ": VecDeque<"] {
             if names_type(text, ty) {

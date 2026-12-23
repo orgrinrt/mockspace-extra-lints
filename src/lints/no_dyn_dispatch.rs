@@ -3,9 +3,10 @@
 //! uses monomorphisation; dispatch is a zero-cost abstraction only when
 //! static.
 
+use mockspace_extra_mask::masked;
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{err, line_lint_allowed};
+use crate::util::err;
 
 pub struct NoDynDispatch;
 
@@ -25,14 +26,7 @@ impl CrateLint for NoDynDispatch {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for (idx, line) in ctx.source().lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            if line_lint_allowed(line, "no-dyn-dispatch") {
-                continue;
-            }
+        for (idx, line) in masked(ctx.source()).lines().enumerate() {
             if contains_dyn_type(line) {
                 out.push(err(
                     ctx,

@@ -12,5 +12,7 @@ publish.workspace = true
 mockspace.workspace = true
 # the tenets, and the two questions the probes put to them, from the tool that answers them
 canon.workspace = true
+# the tenets' lists as their files part them
+rows.workspace = true
 # the probe set is a TOML file
 toml.workspace = true

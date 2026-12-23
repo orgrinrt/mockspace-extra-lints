@@ -21,7 +21,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use mockspace_lint_rules::{Lint, LintError, RepoContext, RepoLint, Severity};
+use mockspace_lint_rules::{Lint, LintError, RepoContext, RepoLint, Severity, line_lint_allowed};
 
 use crate::repo_scope::WORKSPACE;
 use crate::slang::{Item, ItemKind, SlangSource, sources};
@@ -199,7 +199,7 @@ fn allowed(site: &Site) -> bool {
         .text
         .lines()
         .nth(site.item.line.saturating_sub(1))
-        .is_some_and(|l| l.contains("lint:allow(") && l.contains(NAME))
+        .is_some_and(|l| line_lint_allowed(l, NAME))
 }
 
 #[cfg(test)]
