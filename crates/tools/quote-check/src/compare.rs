@@ -10,14 +10,18 @@
 //! range, the line a port writes between two ranges it joins, and runs of space or tab inside a line.
 //! The first rung that holds is the verdict, so a quote is reported by the least it differs by, and a
 //! quote whose words differ is a [`Verdict::Differs`] naming the first line where they do.
+//!
+//! A comment closing a line that only cites rows (`<!-- tenet::a_rule -->`) is no words of that line, on
+//! either side, so citing a passage where it stands changes no quote of it.
 
+use crate::citing::words_of;
 use crate::locator::{Cited, Unreadable};
 use crate::source::{Source, split};
 
 /// How a quote stands against the lines it cites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The quote is the lines.
+    /// The quote is the lines, the comments that only cite rows aside.
     Exact,
     /// Equal once space and a carriage return at the end of each line are dropped.
     Trailing,
@@ -102,8 +106,15 @@ pub fn compare(
         let end = c.lines.last().min(lines.len());
         want.extend(lines[c.lines.first() - 1 .. end].iter().cloned());
     }
-    let quoted = split(quote);
-    ladder(&want, &quoted, cited.len() > 1, separator)
+    let words = |lines: &[String]| -> Vec<String> {
+        lines.iter().map(|l| words_of(l).to_owned()).collect()
+    };
+    ladder(
+        &words(&want),
+        &words(&split(quote)),
+        cited.len() > 1,
+        separator,
+    )
 }
 
 fn ladder(want: &[String], quoted: &[String], several: bool, separator: &str) -> Verdict {

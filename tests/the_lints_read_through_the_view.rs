@@ -192,18 +192,19 @@ fn a_crate_only_the_tools_build_on_is_not_where_the_guard_reads() {
 fn a_crate_named_for_one_target_is_reached_as_one_named_for_all() {
     let ws = tempfile::tempdir().unwrap();
     let at = ws.path().canonicalize().unwrap();
-    for name in ["lib", "plain", "inherited", "tested"] {
+    for name in ["lib", "plain", "inherited", "tested", "built"] {
         std::fs::create_dir(at.join(name)).unwrap();
     }
     std::fs::write(at.join("Cargo.toml"), "[workspace.dependencies]\ninherited = { path = \"inherited\" }\n").unwrap();
     std::fs::write(
         at.join("lib/Cargo.toml"),
         "[target.'cfg(unix)'.dependencies]\nplain = { path = \"../plain\" }\ninherited.workspace = true\n\
-         [target.'cfg(unix)'.dev-dependencies]\ntested = { path = \"../tested\" }\n",
+         [target.'cfg(unix)'.dev-dependencies]\ntested = { path = \"../tested\" }\n\
+         [target.'cfg(unix)'.build-dependencies]\nbuilt = { path = \"../built\" }\n",
     )
     .unwrap();
     let mut reached = path_dependencies(&at.join("lib"), &at, &manifest(&at));
     reached.sort();
-    // THE CONTROL: what only a test build of that target takes is not reached.
+    // THE CONTROL: what only a test or a build script of that target takes is not reached.
     assert_eq!(reached, [at.join("inherited"), at.join("plain")]);
 }

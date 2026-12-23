@@ -150,3 +150,114 @@ fn the_faithful_verdicts_are_the_five_quirks_and_exact() {
         .faithful()
     );
 }
+
+/// The verdict of a quote against one line of a source.
+fn against(line: &str, quote: &str) -> Verdict {
+    let mut src =
+        Memory::default().with("r1", "seed/CITED.md", &format!("{line}\nThe next line.\n"));
+    let cited = parse("CITED.md:1-2", "seed").expect("the locator reads");
+    compare(
+        &mut src,
+        "r1",
+        &cited,
+        &format!("{quote}\nThe next line.\n"),
+        "---",
+    )
+}
+
+#[test]
+fn a_comment_that_only_cites_rows_is_no_words_of_the_line_it_closes() {
+    for comment in [
+        "<!-- tenet::a_rule -->",
+        "<!-- tenet::a_rule, tenet::b_rule -->",
+        "<!--research::a_note::the_heading-->",
+        "<!-- ember-renderer::a_row -->",
+        "<!-- tenet::a_rule --> <!-- tenet::b_rule -->",
+        "<!-- research::a_note::12 -->",
+        "<!-- research::a_note::3..9 -->",
+        "<!-- research::a_note<md>::the_heading -->",
+    ] {
+        assert_eq!(
+            against(&format!("A rule holds. {comment}"), "A rule holds."),
+            Verdict::Exact,
+            "{comment}"
+        );
+        // a quote taken while the line cited another row
+        assert_eq!(
+            against(
+                &format!("A rule holds. {comment}"),
+                "A rule holds. <!-- tenet::old_rule -->"
+            ),
+            Verdict::Exact,
+            "{comment}"
+        );
+        assert_eq!(
+            against("A rule holds.", &format!("A rule holds. {comment}")),
+            Verdict::Exact,
+            "{comment}"
+        );
+    }
+}
+
+#[test]
+fn a_comment_that_says_anything_else_is_words_and_so_is_one_inside_a_line() {
+    for line in [
+        "A rule holds. <!-- see tenet::a_rule -->",
+        "A rule holds. <!-- a_rule -->",
+        "A rule holds. <!-- -->",
+        "A rule holds. <!-- tenet::a_rule",
+        "A rule holds. <!-- see <!-- tenet::a_rule -->",
+        "A rule <!-- tenet::a_rule --> holds.",
+    ] {
+        assert!(
+            matches!(against(line, "A rule holds."), Verdict::Differs { .. }),
+            "{line}"
+        );
+        assert_eq!(against(line, line), Verdict::Exact, "{line}");
+    }
+}
+
+#[test]
+fn words_that_differ_beside_a_citing_comment_are_told_without_it() {
+    assert_eq!(
+        against("A rule holds. <!-- tenet::a_rule -->", "A rule held."),
+        Verdict::Differs {
+            at:     1,
+            cited:  "A rule holds.".into(),
+            quoted: "A rule held.".into(),
+        }
+    );
+}
+
+#[test]
+fn a_comment_the_first_one_opens_is_read_from_where_it_opens() {
+    // the second `<!--` is inside the comment the first one opened, so the comment says more
+    let line = "A rule holds. <!-- see <!-- tenet::a_rule -->";
+    assert_eq!(against(line, "A rule holds. <!-- see"), Verdict::Differs {
+        at:     1,
+        cited:  line.into(),
+        quoted: "A rule holds. <!-- see".into(),
+    });
+}
+
+#[test]
+fn a_comment_written_as_code_opens_nothing_and_the_citing_one_after_it_is_still_read() {
+    for words in [
+        "A comment opens with `<!--`.",
+        "It opens with ``<!-- ` `` and closes with `-->`.",
+        "A tick ` alone, then words.",
+        "An aside <!-- not a citation --> and words.",
+    ] {
+        assert_eq!(
+            against(&format!("{words} <!-- tenet::a_rule -->"), words),
+            Verdict::Exact,
+            "{words}"
+        );
+    }
+    // THE CONTROL: a citing comment that is itself code is what the line says.
+    let line = "Cite a row as `<!-- tenet::a_rule -->`";
+    assert!(matches!(
+        against(line, "Cite a row as"),
+        Verdict::Differs { .. }
+    ));
+}

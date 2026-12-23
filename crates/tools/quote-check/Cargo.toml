@@ -10,3 +10,7 @@ publish.workspace = true
 # the trait crate under the name the generated collector gives it; the engine patches every spelling
 # of it to the one it is built from
 mockspace.workspace = true
+# what a reference is, to tell a comment that only cites rows from one that says something
+mockspace-refnames.workspace = true
+# a citation of a document, and the names of its place in it
+mockspace-registry.workspace = true

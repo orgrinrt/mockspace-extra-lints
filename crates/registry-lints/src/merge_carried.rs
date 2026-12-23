@@ -25,13 +25,16 @@ use crate::fixme_markers::{self, Kind};
 /// What a marker is by, apart from where it sits: its tag and its words.
 pub type Identity = (Option<String>, String);
 
-/// The output of `git` run in `repo`, where it succeeded and printed text.
+/// The output of `git` run in `repo`, where it succeeded.
+///
+/// A byte that is no UTF-8 is read as the replacement character: git prints a file with no NUL byte as
+/// text whatever its encoding, and one such file must not hide the lines of the rest.
 pub fn git(view: &View<'_>, repo: &Path, args: &[&str]) -> Option<String> {
     let answer = view.git_in(repo, args);
     if !answer.ok() {
         return None;
     }
-    String::from_utf8(answer.stdout().to_vec()).ok()
+    Some(String::from_utf8_lossy(answer.stdout()).into_owned())
 }
 
 /// Whether a merge is in progress in the repository at `repo`.
