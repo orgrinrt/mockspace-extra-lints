@@ -11,9 +11,9 @@
 //! What owes work is written down where it is, as a marker in the code or a candidate file in the
 //! research, and a person comes to it by finding it. This files each as a ticket on the registry,
 //! groups the markers that say one thing under one ticket, rewrites each marker to name its ticket,
-//! and closes the tickets it filed whose markers are gone. A script with no extension is read and never rewritten, since a tool declares what
-//! it writes by pattern: its uncited markers are said and left. A second run with nothing changed writes
-//! nothing. The reading of a marker is `fixme_markers` of the registry lints, which the lint that refuses a
+//! and closes the tickets it filed whose markers are gone. A script with no extension is read and never
+//! rewritten, since a tool declares what it writes by pattern: its uncited markers are said and left. A
+//! second run with nothing changed writes nothing. The reading of a marker is `fixme_markers` of the registry lints, which the lint that refuses a
 //! marker with no ticket reads by too. Who holds what is filed is `holder` in `[tools.owed]`, and the
 //! content directories a marker's area is named by are its `content_dirs`.
 

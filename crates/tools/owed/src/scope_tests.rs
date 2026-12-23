@@ -370,7 +370,7 @@ fn a_cited_marker_in_a_script_with_no_extension_keeps_its_ticket_open() {
     r.write("mock/crates/kaski-a/src/lib.rs", "// §: a stand-in roof\n");
     r.run(&[]);
     let cited = r.read("mock/crates/kaski-a/src/lib.rs");
-    r.write("scripts/run", &format!("#!/bin/sh\n{}", cited.replacen("//", "#", 1)));
+    r.write("scripts/run", &format!("#!/bin/sh\n{}", cited.replacen("//", "#", 1).replace('(', "( ")));
     r.remove("mock/crates/kaski-a/src/lib.rs");
     let out = r.run(&[]);
     assert!(!out.contains("closed 1"), "{out}");
@@ -405,7 +405,8 @@ fn a_marker_in_a_script_citing_an_answered_question_gets_no_task_it_cannot_cite(
     question_closed(&r, "which_roof", "done", "Any roof is fine.", &["flat: a flat roof"]);
     r.write("scripts/run", "#!/bin/sh\n# §(which_roof): the roof waits\n");
     let before = r.store().tickets.len();
-    r.run(&[]);
+    let out = r.run(&[]);
+    assert!(out.contains("scripts/run:2 is left alone"), "{out}");
     assert_eq!(r.store().tickets.len(), before);
     r.write("scripts/run.sh", "#!/bin/sh\n# §(which_roof): the roof waits\n");
     r.run(&[]);

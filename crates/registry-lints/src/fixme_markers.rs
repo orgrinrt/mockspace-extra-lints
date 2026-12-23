@@ -184,13 +184,14 @@ fn heads_on(lines: &[(usize, &str)], n: usize, kind: Kind) -> Vec<(usize, usize,
 }
 
 /// The words no sentence ends on, so a comment line that ends on one runs on into the next.
-const HANGING: [&str; 14] = [
-    "a", "an", "and", "as", "because", "but", "nor", "or", "see", "than", "the", "their", "which",
+const HANGING: [&str; 13] = [
+    "an", "and", "as", "because", "but", "nor", "or", "see", "than", "the", "their", "which",
     "whose",
 ];
 
 /// Whether the word at `at` on line `n` carries on the comment or paragraph line above, which ends on
-/// one of [`HANGING`]. Anything less sure is left a marker: a line above with no full stop is most
+/// one of [`HANGING`], three words in or more. Anything less sure is left a marker: a label such as
+/// `Plan A` or `logical AND` ends on none of them as it is spelled, and a line above with no full stop is most
 /// often a heading or a note of its own, and a marker read as prose is one nobody is told of.
 fn hangs_over(lines: &[(usize, &str)], n: usize, at: usize, kind: Kind) -> bool {
     let Some(above) = n.checked_sub(1).map(|above| lines[above].1) else {
@@ -202,9 +203,11 @@ fn hangs_over(lines: &[(usize, &str)], n: usize, at: usize, kind: Kind) -> bool 
         Kind::Prose => (line[.. at].trim().is_empty() && !ends_paragraph(above)).then_some(above),
         _ => leader(above, kind).filter(|theirs| leader(line, kind) == Some(theirs)).map(|_| above),
     };
-    words
-        .and_then(|w| w.split_whitespace().next_back())
-        .is_some_and(|last| HANGING.contains(&last.to_lowercase().as_str()))
+    words.is_some_and(|w| {
+        let said = w.split_whitespace().filter(|s| s.contains(char::is_alphabetic));
+        let last = w.split_whitespace().next_back();
+        said.count() >= 3 && last.is_some_and(|last| HANGING.contains(&last))
+    })
 }
 
 /// The leader a comment line opens with, or nothing where it is not one.

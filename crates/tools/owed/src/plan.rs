@@ -116,7 +116,8 @@ pub struct Plan {
     pub closes: Vec<Close>,
     /// Markers that already cite a ticket.
     pub cited:  usize,
-    /// Markers citing no ticket in a file `owed` does not rewrite, which none is filed for.
+    /// Markers owed a ticket in a file `owed` does not rewrite, which none is filed for: the ones citing
+    /// none, and the ones citing a question already answered.
     pub left:   Vec<(usize, usize)>,
 }
 
@@ -224,15 +225,20 @@ pub fn plan(inp: &Inputs<'_>) -> Plan {
             let named = marker
                 .tag
                 .as_deref()
+                .map(str::trim)
                 .filter(|t| is_valid_slug(t) && store.tickets.contains_key(*t));
             if let Some(id) = named {
                 out.cited += 1;
                 cited_ids.insert(id.to_string());
-                if rewritable && answered(store, id).is_some() && !gated(&file.rel, inp.layout) {
-                    answered_markers
-                        .entry(id.to_string())
-                        .or_default()
-                        .push((f, m));
+                if answered(store, id).is_some() && !gated(&file.rel, inp.layout) {
+                    if rewritable {
+                        answered_markers
+                            .entry(id.to_string())
+                            .or_default()
+                            .push((f, m));
+                    } else {
+                        out.left.push((f, m));
+                    }
                 }
                 continue;
             }

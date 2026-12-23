@@ -249,7 +249,7 @@ fn a_mention_wrapped_to_the_start_of_a_line_is_not_a_marker() {
     let wrapped = [
         ("//! These are marked where they are, §(an_id) below and\n//! §(an_id) in run_fused.rs.\n", Kind::Slashes),
         ("    // the gaps are listed as\n    // §(an_id), §(another) with the rest\n", Kind::Slashes),
-        ("# the step is kept, See\n# §(an_id) in the other file\n", Kind::Hash),
+        ("# the step is kept, see\n# §(an_id) in the other file\n", Kind::Hash),
         ("# the step is kept by the\n# §(an_id) in the other file\nkey = 1\n", Kind::Toml),
         ("The gaps are marked in the code as\n§(an_id) and named there.\n", Kind::Prose),
     ];
@@ -270,6 +270,10 @@ fn a_marker_that_lost_its_colon_is_one_unless_the_line_above_is_left_hanging() {
         ("// set up the pool\n// §(an_id) fix this\n", 1),
         ("// set up the pool\n// §(canon silent) fix this\n", 1),
         ("//-------------\n// §(op) fix this\n", 1),
+        ("// Plan A\n// §(op) fix this\n", 1),
+        ("// the option of plan a\n// §(op) fix this\n", 1),
+        ("// the pool under logical AND\n// §(op) fix this\n", 1),
+        ("// see\n// §(op) fix this\n", 1),
         ("// §(an_id) fix this\n// §(another) fix that\n", 2),
         ("// §(an_id): the roof is flat\n// for now\n// §(another) fix that\n", 2),
         // a word with no tag is a marker wherever it opens a line, and so is one with its colon
@@ -280,6 +284,7 @@ fn a_marker_that_lost_its_colon_is_one_unless_the_line_above_is_left_hanging() {
     ];
     let hash = [
         ("#!/bin/sh\n# §(op) fix this\n", 1),
+        ("# - an\n# §(op) fix this\n", 1),
         ("# key = 1\n# §(op) fix this\n", 1),
     ];
     let prose = [

@@ -108,7 +108,8 @@ fn closing_leaves_markers(
         "`{}` is cited by {} live marker(s) ({}{more}), and closing it with no successor would make the lint \
          `every-fixme-names-a-ticket` refuse each of them on every branch that merges the move. Close it \
          with `--for <open ticket>` to hand them over, with `--answer` if it is a question and the work its \
-         answer sets is owed, or resolve the markers first. Nothing is written.",
+         answer sets is owed, or resolve the markers first; a marker in a script with no extension is changed by hand, since none is \
+         rewritten. Nothing is written.",
         request.ticket,
         found.len(),
         shown.join(", "),
@@ -275,7 +276,7 @@ fn close_gone(ctx: &ToolContext<'_>) -> ToolReport {
         out.push_str(&if successor.is_some() {
             format!("`{id}` is cited in a script with no extension, which is not rewritten, and stays open\n")
         } else {
-            format!("`{id}` is cited by a live marker and stays open: --for names the ticket that takes it\n")
+            format!("`{id}` is cited by a live marker and stays open: --for names the ticket that takes it, one in a script with no extension aside\n")
         });
     }
     ToolReport::reported(out, done.examined)
