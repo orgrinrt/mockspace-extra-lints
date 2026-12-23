@@ -23,6 +23,8 @@
 //! are a class of hit beside its files, `history`, dated by their commit. A window or `--newest` with
 //! no words lists what the filters keep, newest first.
 
+use std::collections::BTreeMap;
+
 use corpus::day::today;
 use corpus::repo::Opened;
 use corpus::{Query, Source};
@@ -182,20 +184,24 @@ pub fn answer(ctx: &ToolContext<'_>, spec: &Spec, opened: Opened) -> ToolReport 
     if spec.rows || (spec.narrows_rows() && spec.question.trim().is_empty()) {
         return rows::answer(out, spec, index, &built);
     }
+    let cited = match cited_files(ctx) {
+        Ok(cited) => cited,
+        Err(why) => return ToolReport::inconclusive(why),
+    };
     if listing {
-        return changed(out, ctx, spec, index, &built);
+        return changed(out, spec, index, &built, &cited);
     }
-    documents(out, ctx, spec, index, &built)
+    documents(out, ctx, spec, index, &built, &cited)
 }
 
 /// Every document the filters keep, newest first, with no words asked: what changed in a window,
 /// files and commits alike.
 fn changed(
     mut out: String,
-    ctx: &ToolContext<'_>,
     spec: &Spec,
     index: &RepoIndex,
     built: &impl Filter,
+    cited: &BTreeMap<String, usize>,
 ) -> ToolReport {
     let found = index.newest(built, spec.limit, today());
     if found.indexed == 0 {
@@ -204,7 +210,7 @@ fn changed(
             found.caveats.join(" ")
         ));
     }
-    render_corpus(&mut out, &found, &cited_files(ctx), 0, None, spec.limit);
+    render_corpus(&mut out, &found, cited, 0, None, spec.limit);
     ToolReport::reported(out, found.indexed)
 }
 
@@ -215,6 +221,7 @@ fn documents(
     spec: &Spec,
     index: &RepoIndex,
     built: &impl Filter,
+    cited: &BTreeMap<String, usize>,
 ) -> ToolReport {
     let subject = spec.question.as_str();
     let mut query = Query::new(subject);
@@ -258,7 +265,6 @@ fn documents(
     // Whether the repository carries the subject at all, taken before `--uncited` drops the
     // cited documents: that filter narrows what is shown and not what is there.
     let carried = !found.hits.is_empty();
-    let cited = cited_files(ctx);
     let mut filtered = 0;
     if spec.uncited {
         let before = found.hits.len();
@@ -269,8 +275,8 @@ fn documents(
     let canon_day = canon_changed(index, &binding);
     render_question(&mut out, &query, &keywords, &rows);
     render_registry(&mut out, &marked(ctx, &rows));
-    render_corpus(&mut out, &found, &cited, filtered, canon_day, spec.limit);
-    render_verdict(&mut out, &rows, &found, &cited, carried);
+    render_corpus(&mut out, &found, cited, filtered, canon_day, spec.limit);
+    render_verdict(&mut out, &rows, &found, cited, carried);
     ToolReport::reported(out, found.indexed)
 }
 
@@ -280,5 +286,7 @@ mockspace::lint_pack! {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cited;
 #[cfg(test)]
 mod tests_history;

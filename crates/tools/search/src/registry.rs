@@ -6,6 +6,7 @@ use std::path::Path;
 
 use corpus::Query;
 use mockspace::tool::ToolContext;
+use mockspace_registry::{Env, FileRef, Location, list};
 use muisti::repo::RepoIndex;
 
 /// Fields that are citations rather than prose. A hit in one says a document or a
@@ -198,83 +199,49 @@ pub(crate) fn rank_keywords(
     ranked.into_iter().map(|(_, _, k)| k).collect()
 }
 
-/// Every research file the registry cites, and how many rows cite it.
+/// Every document the registry cites, by its path from the repository's root, and how many rows cite
+/// it.
 ///
 /// **The join that makes this tool answer a question rather than list files.** A
 /// document the registry already cites has been read by somebody who wrote a row
 /// from it; one it has never cited is material this canon has not absorbed, and
 /// telling those apart is the difference between a search and a worklist.
 ///
-/// A citation is `root::segment::segment::#anchor`, and the roots are declared in
-/// `mockspace.toml` rather than handed to a tool, so both shapes are tried and
-/// whichever names a real document wins. That mirrors what `provenance-sweep`
-/// does with the same problem, and for the same reason: a second copy of the
-/// root table here would drift from the first with nothing reporting it.
-pub(crate) fn cited_files(ctx: &ToolContext<'_>) -> BTreeMap<String, usize> {
-    let mock = mock_prefix(ctx.mock_dir, ctx.repo_root);
+/// A citation is read and followed by the engine's own reader of one, over the roots
+/// `mockspace.toml` declares, so a document counts as cited here exactly where the engine's check
+/// finds the citation resolved.
+///
+/// # Errors
+///
+/// A `mockspace.toml` that does not read, since every document would come back uncited.
+pub(crate) fn cited_files(ctx: &ToolContext<'_>) -> Result<BTreeMap<String, usize>, String> {
+    let env = Env::from_dir(ctx.mock_dir)?;
     let mut cited: BTreeMap<String, usize> = BTreeMap::new();
-    for ns in ctx.registry.namespaces().collect::<Vec<_>>() {
+    for ns in ctx.registry.namespaces() {
         for q in ctx.registry.rows_in(ns) {
-            let Some(row) = ctx.registry.row(q) else {
-                continue;
-            };
-            for (name, value) in row {
-                if !NOT_PROSE.contains(&name.as_str()) {
-                    continue;
-                }
-                for entry in value.split(['\n', ',']) {
-                    if let Some(path) = citation_path(entry, |p| ctx.mock_dir.join(p).is_file())
-                        .map(|p| join(&mock, &p))
-                    {
-                        *cited.entry(path).or_insert(0) += 1;
-                    }
-                }
+            // a row citing one document at two places is one row that cites it
+            let of_row: BTreeSet<String> = NOT_PROSE
+                .iter()
+                .filter_map(|field| ctx.registry.field(q, field))
+                .flat_map(list)
+                .filter_map(|entry| cited_file(&env, ctx.repo_root, entry))
+                .collect();
+            for path in of_row {
+                *cited.entry(path).or_insert(0) += 1;
             }
         }
     }
-    cited
+    Ok(cited)
 }
 
-/// Where a provenance citation points, from the mock directory, given a way to ask what exists.
-///
-/// A citation is `root::segment::segment::#anchor` and the roots are declared in
-/// `mockspace.toml`, which a tool is handed no parsed copy of. So both shapes
-/// are tried and whichever names a real document wins: the root's own directory
-/// under `research/`, and `research/` itself, which is what the panel root is.
-#[must_use]
-pub fn citation_path(entry: &str, exists: impl Fn(&str) -> bool) -> Option<String> {
-    let entry = entry.trim().trim_matches(['"', '[', ']', ' ']);
-    let parts: Vec<&str> = entry.split("::").collect();
-    // Three at minimum: a root, at least one path segment, and an anchor. Fewer
-    // is not a citation and is left alone rather than guessed at.
-    if parts.len() < 3 {
+/// The file a citation reaches, from `repo_root`, or nothing where the entry cites no file: another
+/// row, a root nobody declares, or a document that is not there, which are the engine's to report.
+fn cited_file(env: &Env, repo_root: &Path, entry: &str) -> Option<String> {
+    let citation = FileRef::parse(entry)?;
+    let root = env.repo_root.join(env.roots.get(&citation.root)?);
+    let (Location::Found(file) | Location::NeedlessExtension(file)) = citation.locate(&root) else {
         return None;
-    }
-    let root = parts[0];
-    let tail = parts[1 .. parts.len() - 1].join("/");
-    for base in [format!("research/{root}"), "research".to_string()] {
-        let candidate = format!("{base}/{tail}.md");
-        if exists(&candidate) {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
-/// The mock directory as a path from the repository's root, the prefix the index shows its
-/// documents under.
-#[must_use]
-pub fn mock_prefix(mock_dir: &Path, repo_root: &Path) -> String {
-    mock_dir
-        .strip_prefix(repo_root)
-        .unwrap_or(mock_dir)
-        .to_string_lossy()
-        .replace('\\', "/")
-        .trim_matches('/')
-        .to_string()
-}
-
-/// Two relative paths joined, the first of them possibly empty.
-fn join(a: &str, b: &str) -> String {
-    if a.is_empty() { b.to_string() } else { format!("{a}/{b}") }
+    };
+    let file = file.strip_prefix(repo_root).ok()?;
+    Some(file.to_string_lossy().replace('\\', "/"))
 }

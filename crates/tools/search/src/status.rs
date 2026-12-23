@@ -2,12 +2,11 @@
 //! date.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use corpus::Maintainer;
 use corpus::repo::Opened;
 use mockspace::tool::{ToolContext, ToolReport};
-
-use crate::registry::mock_prefix;
 
 /// Bring the index of this checkout up to date. This is what a question starts in the background,
 /// and what a hook runs; a person need not.
@@ -90,4 +89,16 @@ pub fn report(ctx: &ToolContext<'_>, opened: &Opened) -> ToolReport {
         }
     }
     ToolReport::reported(out, total)
+}
+
+/// The mock directory as a path from the repository's root, the prefix the index shows its
+/// documents under.
+fn mock_prefix(mock_dir: &Path, repo_root: &Path) -> String {
+    mock_dir
+        .strip_prefix(repo_root)
+        .unwrap_or(mock_dir)
+        .to_string_lossy()
+        .replace('\\', "/")
+        .trim_matches('/')
+        .to_string()
 }
