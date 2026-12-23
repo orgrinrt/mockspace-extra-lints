@@ -122,3 +122,32 @@ fn a_member_away_from_the_crates_is_asked_too() {
     assert_eq!(held("", &[root_package, fellow]), 1, "the package at the root");
     assert_eq!(held("", &[fellow]), 1, "no workspace says who the members are");
 }
+
+#[test]
+fn a_crate_a_path_leads_to_is_asked_wherever_it_is() {
+    let a = "[dependencies]\nfoo = { path = \"../../libs/foo\" }\n[build-dependencies]\narvo-build = \"1\"\n";
+    let plain = ("libs/foo/Cargo.toml", "[package]\nname = \"foo\"\n");
+    let takes = ("libs/foo/Cargo.toml", NORMAL);
+    assert_eq!(held("", &[ROOT, ("crates/a/Cargo.toml", a), plain]), 0, "the control");
+    assert_eq!(held("", &[ROOT, ("crates/a/Cargo.toml", a), takes]), 1);
+    assert_eq!(held("", &[ROOT, ("crates/a/Cargo.toml", a)]), 1, "a path that leads nowhere");
+    let further = ("libs/foo/Cargo.toml", "[target.'cfg(unix)'.dependencies]\nbar = { path = \"../bar\" }\n");
+    let bar = ("libs/bar/Cargo.toml", NORMAL);
+    assert_eq!(held("", &[ROOT, ("crates/a/Cargo.toml", a), further, bar]), 1, "two paths on");
+    let inherited = ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\n[workspace.dependencies]\nfoo = { path = \"libs/foo\" }\n");
+    let a = "[dependencies]\nfoo.workspace = true\n[build-dependencies]\narvo-build = \"1\"\n";
+    assert_eq!(held("", &[inherited, ("crates/a/Cargo.toml", a), takes]), 1);
+}
+
+#[test]
+fn a_member_pattern_that_steps_upwards_is_not_read() {
+    let up = ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\", \"crates/../apps/*\"]\n");
+    let fellow = ("crates/a/Cargo.toml", BUILD);
+    assert_eq!(held("", &[up, fellow, ("apps/app/Cargo.toml", NORMAL)]), 1);
+}
+
+#[test]
+fn a_procedural_macro_with_a_program_beside_it_is_no_macro_alone() {
+    let fellow = ("crates/a/Cargo.toml", MACRO);
+    assert_eq!(held("", &[ROOT, fellow, ("crates/a/src/main.rs", "fn main() {}\n")]), 1);
+}
