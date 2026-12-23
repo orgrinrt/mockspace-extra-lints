@@ -99,6 +99,9 @@ impl<'a> Options<'a> {
     }
 }
 
+/// The flags that take the word after them.
+const VALUE_FLAGS: &[&str] = &["--quote", "--doc", "--rev", "--base", "--separator", "--within"];
+
 pub struct QuoteCheck;
 
 impl Tool for QuoteCheck {
@@ -127,6 +130,10 @@ impl Tool for QuoteCheck {
                 description: "the path of a clone of the repository they quote",
             },
         ]
+    }
+
+    fn value_flags(&self) -> &[&'static str] {
+        VALUE_FLAGS
     }
 
     fn help(&self) -> &'static str {

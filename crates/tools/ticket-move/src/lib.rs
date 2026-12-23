@@ -33,7 +33,7 @@ fn recited(repo: &Path, mock_dir: &Path, from: &str, to: &str) -> Vec<(String, S
         &live_layout(repo, mock_dir),
     )
     .into_iter()
-    .filter(|s| s.scope == fixme_markers::Scope::Live)
+    .filter(|s| s.scope == fixme_markers::Scope::Live && fixme_markers::rewritable(&s.rel))
     .filter_map(|s| fixme_markers::recite(&s.text, s.kind, from, to).map(|text| (s.rel, text)))
     .collect()
 }
@@ -58,8 +58,9 @@ fn citing(repo: &Path, mock_dir: &Path, ticket: &str) -> Vec<(String, usize)> {
 }
 
 /// The refusal for a move that closes a ticket and leaves markers citing it, or nothing where the move
-/// does not close the ticket, hands the markers on with `--for`, closes a question with an answer, or
-/// leaves no marker behind. A marker citing a closed ticket that nobody answered is an error of the lint
+/// does not close the ticket, hands every marker on with `--for`, closes a question with an answer, or
+/// leaves no marker behind. A script with no extension is read and never rewritten, so `--for` hands over
+/// no marker in one. A marker citing a closed ticket that nobody answered is an error of the lint
 /// `every-fixme-names-a-ticket` on every branch that merges the move, so it is refused here, before the
 /// move is written, rather than found red on the trunk.
 fn closing_leaves_markers(
@@ -68,14 +69,18 @@ fn closing_leaves_markers(
     request: &tickets::write::MoveRequest,
 ) -> Option<String> {
     let answered = !request.answer.trim().is_empty() || !request.picks.is_empty();
-    if request.to.is_empty() || request.successor.is_some() || answered {
+    if request.to.is_empty() || (answered && request.successor.is_none()) {
         return None;
     }
     let store = tickets::load(&tickets::registry_dir(mock_dir)).ok()?;
     if !store.states.get(&request.to).is_some_and(|s| s.closed) {
         return None;
     }
-    let found = citing(repo, mock_dir, &request.ticket);
+    let mut found = citing(repo, mock_dir, &request.ticket);
+    if request.successor.is_some() {
+        // the rest are handed over
+        found.retain(|(rel, _)| !fixme_markers::rewritable(rel));
+    }
     if found.is_empty() {
         return None;
     }
@@ -85,15 +90,24 @@ fn closing_leaves_markers(
         .map(|(rel, line)| format!("{rel}:{line}"))
         .collect();
     let more = found.len().saturating_sub(shown.len());
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    if let Some(to) = &request.successor {
+        return Some(format!(
+            "`{}` is cited in {} place(s) `--for` does not reach ({}{more}): `ticket-move` rewrites no file \
+             without an extension. Make each cite `{to}` by hand first. Nothing is written.",
+            request.ticket,
+            found.len(),
+            shown.join(", "),
+        ));
+    }
     Some(format!(
-        "`{}` is cited by {} live marker(s) ({}{}), and closing it with no successor would make the lint \
+        "`{}` is cited by {} live marker(s) ({}{more}), and closing it with no successor would make the lint \
          `every-fixme-names-a-ticket` refuse each of them on every branch that merges the move. Close it \
          with `--for <open ticket>` to hand them over, with `--answer` if it is a question and the work its \
          answer sets is owed, or resolve the markers first. Nothing is written.",
         request.ticket,
         found.len(),
         shown.join(", "),
-        if more > 0 { format!(" and {more} more") } else { String::new() }
     ))
 }
 
@@ -257,6 +271,15 @@ fn close_gone(ctx: &ToolContext<'_>) -> ToolReport {
         out.push_str(&format!(
             "`{id}` is cited by a live marker and stays open: --for names the ticket that takes it\n"
         ));
+    }
+    if successor.is_some() {
+        for id in &done.closed {
+            for (rel, line) in citing(ctx.repo_root, ctx.mock_dir, id) {
+                out.push_str(&format!(
+                    "`{id}` is still cited at {rel}:{line}, a file `ticket-move` does not rewrite\n"
+                ));
+            }
+        }
     }
     ToolReport::reported(out, done.examined)
 }

@@ -5,17 +5,16 @@
 
 //! What a `FIXME` marker is, read out of a file's text.
 //!
-//! This file declares no lint. It is the one reading of a marker, so a gate on markers and the `owed`
-//! tool, which includes this file by path as `canon` includes `canon_tree.rs`, cannot disagree about
-//! what is one. It uses
-//! nothing but `std`, for that reason.
+//! This file declares no lint. It is the one reading of a marker, so a gate on markers and the tools that
+//! rewrite them, `owed` and `ticket-move`, cannot disagree about what is one.
 //!
 //! A marker is the word, an optional tag in parentheses and a colon, then the reason. The word
 //! is read whole (`FIXMEs` is not one) and not inside quotation marks, so a string that names the
 //! marker is not one. A marker that has lost its colon is still one where it opens a comment, since a
-//! comment that begins with the word is a marker whatever follows it. In a TOML file only a comment is
-//! read, since a value there is data. A mention that is none of these (`marked with a FIXME`) is prose
-//! about markers and is left alone.
+//! comment that begins with the word is a marker whatever follows it. Where such a line only carries on
+//! the sentence of the line above and names an id, it is a mention that was wrapped there. In a TOML file
+//! only a comment is read, since a value there is data. A mention that is none of these (`marked with a
+//! FIXME`) is prose about markers and is left alone.
 
 use crate::layout::Layout;
 
@@ -50,17 +49,33 @@ pub enum Kind {
     Prose,
 }
 
+/// The extensions a marker is read under, each with its kind. A file with none is read where it opens
+/// with a shebang.
+const EXTENSIONS: &[(&str, Kind)] = &[
+    ("rs", Kind::Slashes),
+    ("slang", Kind::Slashes),
+    ("wgsl", Kind::Slashes),
+    ("js", Kind::Slashes),
+    ("cjs", Kind::Slashes),
+    ("mjs", Kind::Slashes),
+    ("ts", Kind::Slashes),
+    ("css", Kind::Slashes),
+    ("toml", Kind::Toml),
+    ("sh", Kind::Hash),
+    ("yml", Kind::Hash),
+    ("yaml", Kind::Hash),
+    ("md", Kind::Prose),
+    ("tmpl", Kind::Prose),
+    ("html", Kind::Prose),
+];
+
 /// The kind of file a path is, or nothing where its markers are not read.
 pub fn kind_of(path: &str, first_line: &str) -> Option<Kind> {
     let name = path.rsplit('/').next().unwrap_or(path);
     let ext = name.rsplit_once('.').map(|(_, e)| e);
     match ext {
-        Some("rs" | "slang" | "wgsl" | "js" | "cjs" | "mjs" | "ts" | "css") => Some(Kind::Slashes),
-        Some("toml") => Some(Kind::Toml),
-        Some("sh" | "yml" | "yaml") => Some(Kind::Hash),
-        Some("md" | "tmpl" | "html") => Some(Kind::Prose),
-        None if first_line.starts_with("#!") => Some(Kind::Hash),
-        _ => None,
+        Some(ext) => EXTENSIONS.iter().find(|(e, _)| *e == ext).map(|(_, kind)| *kind),
+        None => first_line.starts_with("#!").then_some(Kind::Hash),
     }
 }
 
@@ -160,6 +175,39 @@ fn heads_in(line: &str, kind: Kind) -> Vec<(usize, usize, Option<String>, bool)>
     out
 }
 
+/// The marker heads on line `n`, as [`heads_in`] gives them, less a mention wrapped to the line's start:
+/// a word with an id and no colon, on a line that carries on the sentence of the one above.
+fn heads_on(lines: &[(usize, &str)], n: usize, kind: Kind) -> Vec<(usize, usize, Option<String>, bool)> {
+    let mut heads = heads_in(lines[n].1, kind);
+    heads.retain(|(_, _, tag, colon)| *colon || tag.is_none() || !mid_sentence(lines, n, kind));
+    heads
+}
+
+/// Whether the line above `n` is of the same comment or paragraph and its sentence has not ended. One
+/// that holds a marker of its own ends with it, since markers are written one after another.
+fn mid_sentence(lines: &[(usize, &str)], n: usize, kind: Kind) -> bool {
+    let Some(above) = n.checked_sub(1) else {
+        return false;
+    };
+    let line = lines[above].1;
+    let words = match kind {
+        Kind::Prose if ends_paragraph(line) => "",
+        Kind::Prose => line,
+        _ => {
+            match (leader(line, kind), leader(lines[n].1, kind)) {
+                (Some(theirs), Some(mine)) if theirs == mine => {
+                    line.trim_start().trim_start_matches(mine)
+                },
+                _ => "",
+            }
+        },
+    };
+    let words = words.trim();
+    !words.is_empty()
+        && !words.ends_with(['.', ':', ';', '!', '?'])
+        && heads_on(lines, above, kind).is_empty()
+}
+
 /// The leader a comment line opens with, or nothing where it is not one.
 fn leader(line: &str, kind: Kind) -> Option<&'static str> {
     let t = line.trim_start();
@@ -203,7 +251,7 @@ pub fn scan(text: &str, kind: Kind) -> Vec<Marker> {
     }
     let mut out = Vec::new();
     for (n, (base, line)) in lines.iter().enumerate() {
-        let heads = heads_in(line, kind);
+        let heads = heads_on(&lines, n, kind);
         for (k, (at, end, tag, colon)) in heads.iter().enumerate() {
             let stop = heads.get(k + 1).map_or(line.len(), |h| h.0);
             let skip = if *colon {
@@ -237,17 +285,17 @@ pub fn scan(text: &str, kind: Kind) -> Vec<Marker> {
 fn carry_on(lines: &[(usize, &str)], n: usize, at: usize, kind: Kind) -> Vec<String> {
     let line = lines[n].1;
     let mut out = Vec::new();
-    let starts_head = |l: &str| !heads_in(l, kind).is_empty();
+    let starts_head = |at: usize| !heads_on(lines, at, kind).is_empty();
     match kind {
         Kind::Prose => {
             let in_comment = line[.. at].contains("<!--") && !line.contains("-->");
-            for (_, l) in &lines[n + 1 ..] {
+            for (at, (_, l)) in lines.iter().enumerate().skip(n + 1) {
                 if in_comment {
                     out.push(clean(l));
                     if l.contains("-->") {
                         break;
                     }
-                } else if ends_paragraph(l) || starts_head(l) {
+                } else if ends_paragraph(l) || starts_head(at) {
                     break;
                 } else {
                     out.push(clean(l));
@@ -261,8 +309,8 @@ fn carry_on(lines: &[(usize, &str)], n: usize, at: usize, kind: Kind) -> Vec<Str
             else {
                 return out;
             };
-            for (_, l) in &lines[n + 1 ..] {
-                if leader(l, kind) != Some(mine) || starts_head(l) {
+            for (at, (_, l)) in lines.iter().enumerate().skip(n + 1) {
+                if leader(l, kind) != Some(mine) || starts_head(at) {
                     break;
                 }
                 let body = l.trim_start().trim_start_matches(mine).trim();
@@ -308,18 +356,31 @@ pub fn recite(text: &str, kind: Kind, from: &str, to: &str) -> Option<String> {
     (!at.is_empty()).then(|| rewrite(text, &at))
 }
 
-/// The paths a tool that rewrites markers declares it may write, as a maker declares them: every
-/// authored place a live marker is read in. The registry's own files are under `mock/`.
+/// The paths a tool that rewrites markers declares it may write, as a maker declares them: every file
+/// of an extension markers are read under, wherever it is, the registry's own among them. A script with
+/// no extension is read and is in no pattern, so [`rewritable`] says it is left alone.
 pub const WRITES: &[&str] = &[
-    // FIXME(a_maker_tool_s_writes_cannot_name_the_mock_directory): `writes` names `mock` and `content`, since a pattern cannot name the mock directory the config declares or the content directories a tool table names
-    "mock/**",
-    "content/**",
-    "README.md",
-    "mockspace.toml",
-    "deny.toml",
-    "rustfmt.toml",
-    "rust-toolchain.toml",
+    "**/*.rs",
+    "**/*.slang",
+    "**/*.wgsl",
+    "**/*.js",
+    "**/*.cjs",
+    "**/*.mjs",
+    "**/*.ts",
+    "**/*.css",
+    "**/*.toml",
+    "**/*.sh",
+    "**/*.yml",
+    "**/*.yaml",
+    "**/*.md",
+    "**/*.tmpl",
+    "**/*.html",
 ];
+
+/// Whether the path is one [`WRITES`] declares, so that a marker in it can be rewritten.
+pub fn rewritable(rel: &str) -> bool {
+    WRITES.iter().any(|pattern| mockspace::path_filter::glob_match_anchored(pattern, rel))
+}
 
 /// Which files hold markers that can be asked to cite a ticket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

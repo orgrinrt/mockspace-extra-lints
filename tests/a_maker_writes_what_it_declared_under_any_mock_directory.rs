@@ -1,8 +1,9 @@
 //! A maker run the way `cargo mock <tool>` runs one: the engine checks its arguments and what it
 //! wrote against the writes it declared, through `maker_faults`, after the run. The pack's makers
-//! declare their writes as fixed patterns under `mock/` and `content/`, and the engine has no way yet
-//! to say "under the mock directory" in a declaration, so in a consumer whose mock directory or
-//! content directory has another name the engine refuses what the maker rightly wrote. Those cases
+//! that rewrite markers declare every file of the kinds a marker is read in, wherever it is. The others
+//! declare fixed patterns under `mock/`, and the engine has no way yet to say "under the mock
+//! directory" in a declaration, so in a consumer whose mock directory has another name the engine
+//! refuses what such a maker rightly wrote. Those cases
 //! are catalogued here, ignored until the engine carries the placeholder; the control beside them is
 //! the same audit holding in a consumer that keeps `mock/`, so the harness is shown to pass where the
 //! declaration is right.
@@ -75,7 +76,6 @@ fn research_unbundle_under_another_mock_directory_writes_what_it_declared() {
 }
 
 #[test]
-#[ignore = "catalogue: a maker's writes cannot name the mock directory; tracked #a_maker_tool_s_writes_cannot_name_the_mock_directory"]
 fn owed_under_another_mock_directory_writes_what_it_declared() {
     let root = consumer("audit-linux-owed", "linux", "[tools.owed]\nholder = \"coord\"\n");
     write(&root, "linux/crates/alpha/src/lib.rs", &format!("// {MARK}: stand-in roof\n"));
@@ -85,11 +85,25 @@ fn owed_under_another_mock_directory_writes_what_it_declared() {
 }
 
 #[test]
-#[ignore = "catalogue: a maker's writes cannot name a content directory; tracked #a_maker_tool_s_writes_cannot_name_the_mock_directory"]
 fn owed_rewriting_a_marker_in_another_content_directory_writes_what_it_declared() {
     let root = consumer("audit-packs-owed", "mock", "[tools.owed]\ncontent_dirs = [\"packs\"]\n");
     write(&root, "packs/fire.toml", &format!("# {MARK}: stand-in fire\nkind = \"fire\"\n"));
     let faults = audited(&root, "owed", &["--no-fetch"]);
     assert!(faults.is_empty(), "{faults:?}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+/// `owed` reads every authored file, so it declares the ones outside the mock and content directories
+/// too, and leaves alone the one kind of file it cannot declare.
+#[test]
+fn owed_rewriting_a_marker_in_a_dotted_directory_writes_what_it_declared() {
+    let root = consumer("audit-dotted-owed", "mock", "");
+    write(&root, ".cargo/config.toml", &format!("# {MARK}: stand-in flags\n[build]\n"));
+    write(&root, "scripts/run", &format!("#!/bin/sh\n# {MARK}: stand-in run\n"));
+    let faults = audited(&root, "owed", &["--no-fetch"]);
+    assert!(faults.is_empty(), "{faults:?}");
+    let read = |rel: &str| fs::read_to_string(root.join(rel)).unwrap();
+    assert!(read(".cargo/config.toml").contains(&format!("{MARK}(")), "the marker cites its ticket");
+    assert!(read("scripts/run").contains(&format!("{MARK}: stand-in run")), "and this one is left");
     let _ = fs::remove_dir_all(&root);
 }

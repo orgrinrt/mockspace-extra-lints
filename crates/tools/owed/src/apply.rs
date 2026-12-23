@@ -82,6 +82,9 @@ pub fn apply(
     }
     for (f, list) in cites {
         let file = &files[f];
+        if !fixme_markers::rewritable(&file.rel) {
+            continue;
+        }
         let at: Vec<(&fixme_markers::Marker, &str)> =
             list.iter().map(|&(m, id)| (&file.markers[m], id)).collect();
         let text = fixme_markers::rewrite(&file.text, &at);
