@@ -3,9 +3,10 @@
 //! `inventory` crate, dashmap, and other "register this at program startup"
 //! patterns. The stack is static; plugin sets are known at compile time.
 
+use mockspace_extra_mask::masked;
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{err, line_lint_allowed};
+use crate::util::err;
 
 const PATTERNS: &[&str] = &[
     "lazy_static!",
@@ -66,14 +67,7 @@ impl CrateLint for NoRuntimeRegistration {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for (idx, line) in ctx.source().lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            if line_lint_allowed(line, "no-runtime-registration") {
-                continue;
-            }
+        for (idx, line) in masked(ctx.source()).lines().enumerate() {
             for p in PATTERNS {
                 if names_the_path(line, p) {
                     out.push(err(

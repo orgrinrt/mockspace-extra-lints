@@ -13,7 +13,7 @@
 
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{categories, names_type};
+use crate::util::{categories, names_type, non_static_str_ref};
 
 pub struct NoBareString;
 
@@ -36,11 +36,11 @@ impl Lint for NoBareString {
 
 impl CrateLint for NoBareString {
     fn check(&self, ctx: &LintContext) -> Vec<LintError> {
-        crate::code_lines::findings(ctx, "no-bare-string", categories::STRING, |code| {
+        crate::code_lines::findings_with_rest(ctx, "no-bare-string", categories::STRING, |code, rest| {
             if names_type(code, "String") {
                 Some("bare `String`; use `hilavitkutin_str::Str`".to_string())
             } else {
-                contains_non_static_str_ref(code).then(|| {
+                opens_non_static_str_ref(code, rest).then(|| {
                     "non-static `&str`; use `&'static str` or `hilavitkutin_str::Str`".to_string()
                 })
             }
@@ -48,29 +48,10 @@ impl CrateLint for NoBareString {
     }
 }
 
-/// Whether `code` writes a reference to `str` that is not `'static`: `&str`, `&'a str`, `&mut str`
-/// and `&'a mut str` alike.
-fn contains_non_static_str_ref(code: &str) -> bool {
-    code.split('&').skip(1).any(|rest| {
-        // a reference is written `& 'lifetime mut type`, the middle two each optional
-        let mut rest = rest.trim_start();
-        let mut lifetime = "";
-        if let Some(name) = rest.strip_prefix('\'') {
-            let end = name.find(|c| !is_ident(c)).unwrap_or(name.len());
-            lifetime = &name[.. end];
-            rest = name[end ..].trim_start();
-        }
-        rest = after_word(rest, "mut").map_or(rest, str::trim_start);
-        lifetime != "static" && after_word(rest, "str").is_some()
-    })
-}
-
-/// What follows `word` where `text` opens with it as a whole identifier.
-fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
-    text.strip_prefix(word)
-        .filter(|rest| !rest.starts_with(is_ident))
-}
-
-fn is_ident(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
+/// Whether a reference to a `str` that is not `'static` opens on the line `code`. `rest` is the code
+/// from the line's start to the end of the file, so a reference broken over lines is read whole and
+/// reported where its `&` stands.
+fn opens_non_static_str_ref(code: &str, rest: &str) -> bool {
+    code.match_indices('&')
+        .any(|(at, _)| non_static_str_ref(&rest[at ..]).is_some())
 }

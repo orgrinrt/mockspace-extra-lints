@@ -7,7 +7,7 @@
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 use tree_sitter::Node;
 
-use crate::util::{err, for_each_fn, is_public, line_lint_allowed, txt};
+use crate::util::{err, for_each_fn, is_public, last_segment, txt};
 
 pub struct StrategyMarkerRequired;
 
@@ -38,91 +38,46 @@ impl CrateLint for StrategyMarkerRequired {
 }
 
 fn check_fn(node: Node, ctx: &LintContext, out: &mut Vec<LintError>) {
-    let line = node.start_position().row + 1;
-    let src_line = ctx
-        .source()
-        .lines()
-        .nth(node.start_position().row)
-        .unwrap_or("");
-    if line_lint_allowed(src_line, "strategy-marker-required") {
+    let source = ctx.source();
+    let unmarked = ["parameters", "return_type"]
+        .iter()
+        .filter_map(|field| node.child_by_field_name(field))
+        .find_map(|part| unmarked_fixed(part, source));
+    let Some(ty) = unmarked else {
         return;
-    }
-
-    let mut sig = String::new();
-    if let Some(params) = node.child_by_field_name("parameters") {
-        sig.push_str(txt(params, ctx.source()));
-    }
-    if let Some(ret) = node.child_by_field_name("return_type") {
-        sig.push(' ');
-        sig.push_str(txt(ret, ctx.source()));
-    }
-
-    for ty in &["UFixed", "IFixed"] {
-        for hit in find_generic_invocations(&sig, ty) {
-            // Count type params. UFixed<I, F, S> is 3. UFixed<I, F> is 2.
-            let params = count_top_level_args(hit);
-            if params < 3 {
-                let name = node
-                    .child_by_field_name("name")
-                    .map(|n| txt(n, ctx.source()))
-                    .unwrap_or("<unknown>");
-                out.push(err(
-                    ctx,
-                    line,
-                    "strategy-marker-required",
-                    format!("`{name}` uses `{ty}<...>` without a Strategy marker; bound `S: Strategy` or name Hot, Warm, Cold or Precise"),
-                ));
-                return;
-            }
-        }
-    }
+    };
+    let name = node
+        .child_by_field_name("name")
+        .map_or("<unknown>", |n| txt(n, source));
+    out.push(err(
+        ctx,
+        node.start_position().row + 1,
+        "strategy-marker-required",
+        format!("`{name}` uses `{ty}<...>` without a Strategy marker; bound `S: Strategy` or name Hot, Warm, Cold or Precise"),
+    ));
 }
 
-/// Find all substrings of the form `TY< ... >` (balanced angle brackets)
-/// and return the inner substring (without the wrapping brackets).
-fn find_generic_invocations<'a>(hay: &'a str, ty: &str) -> Vec<&'a str> {
-    let mut hits = Vec::new();
-    let pattern = format!("{ty}<");
-    let mut start = 0;
-    while let Some(pos) = hay[start ..].find(&pattern) {
-        let abs = start + pos;
-        let open = abs + pattern.len() - 1;
-        let mut depth = 0;
-        let bytes = hay.as_bytes();
-        let mut close = None;
-        for (i, byte) in bytes.iter().enumerate().skip(open) {
-            match byte {
-                b'<' => depth += 1,
-                b'>' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        close = Some(i);
-                        break;
-                    }
-                },
-                _ => {},
-            }
-        }
-        if let Some(c) = close {
-            hits.push(&hay[open + 1 .. c]);
-            start = c + 1;
-        } else {
-            break;
+/// The first fixed-point type in `node` written with fewer than its three arguments,
+/// `UFixed<I, F, S>`. The arguments are counted in the parse, so a trailing comma or a comment among
+/// them is no argument.
+fn unmarked_fixed(node: Node, source: &str) -> Option<&'static str> {
+    if matches!(node.kind(), "generic_type" | "generic_type_with_turbofish")
+        && let Some(path) = node.child_by_field_name("type")
+        && let Some(arguments) = node.child_by_field_name("type_arguments")
+        && let Some(ty) = ["UFixed", "IFixed"]
+            .into_iter()
+            .find(|ty| last_segment(path, source) == *ty)
+    {
+        let mut cursor = arguments.walk();
+        let written = arguments
+            .named_children(&mut cursor)
+            .filter(|argument| !argument.is_extra())
+            .count();
+        if written < 3 {
+            return Some(ty);
         }
     }
-    hits
-}
-
-fn count_top_level_args(inner: &str) -> usize {
-    let mut depth = 0i32;
-    let mut count = 1;
-    for c in inner.chars() {
-        match c {
-            '<' => depth += 1,
-            '>' => depth -= 1,
-            ',' if depth == 0 => count += 1,
-            _ => {},
-        }
-    }
-    if inner.trim().is_empty() { 0 } else { count }
+    let mut cursor = node.walk();
+    node.named_children(&mut cursor)
+        .find_map(|child| unmarked_fixed(child, source))
 }

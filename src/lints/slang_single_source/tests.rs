@@ -57,3 +57,10 @@ fn a_marked_copy_and_a_probe_are_let_through() {
     ]);
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_marker_for_another_lint_lets_no_copy_through() {
+    let marked = "struct Frame { float4x4 view; uint4 counts; }; // lint:allow(no-std) unlike slang-single-source\n";
+    let found = judge(&[at("alpha", "shaders/a.slang", FRAME), at("beta", "shaders/b.slang", marked)]);
+    assert_eq!(found.len(), 1, "{found:?}");
+}

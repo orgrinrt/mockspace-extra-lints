@@ -21,7 +21,8 @@ use crate::util::{
     Category,
     err_in_file,
     for_each_struct,
-    line_lint_allowed,
+    non_static_str_ref,
+    opened_reference,
     txt,
 };
 
@@ -139,10 +140,6 @@ fn scan_named_body(
         }
 
         let line = field.start_position().row + 1;
-        let src_line = source.lines().nth(field.start_position().row).unwrap_or("");
-        if line_lint_allowed(src_line, "no-public-raw-field") {
-            continue;
-        }
 
         let type_text = match field.child_by_field_name("type") {
             Some(t) => txt(t, source).trim().to_string(),
@@ -180,10 +177,6 @@ fn scan_tuple_body(
         }
 
         let line = field.start_position().row + 1;
-        let src_line = source.lines().nth(field.start_position().row).unwrap_or("");
-        if line_lint_allowed(src_line, "no-public-raw-field") {
-            continue;
-        }
 
         let type_text = txt(field, source).trim().to_string();
         if type_text.is_empty() {
@@ -225,6 +218,11 @@ fn report_if_forbidden(
 
 fn type_is(text: &str, ty: &str) -> bool {
     let t = text.trim();
+    if ty == "&str" {
+        // the reference to the `str` itself, or one further in
+        return std::iter::successors(Some(t), |t| opened_reference(t).map(|(_, inner)| inner))
+            .any(|t| non_static_str_ref(t).is_some_and(str::is_empty));
+    }
     t == ty
         || t.starts_with(&format!("{ty}<"))
         || t == format!("&{ty}")
