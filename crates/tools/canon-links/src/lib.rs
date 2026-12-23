@@ -51,7 +51,9 @@ impl Tool for CanonLinks {
     }
 
     fn run(&self, ctx: &ToolContext<'_>) -> ToolReport {
-        let all = canon::tenets(ctx.registry);
+        let reading = mockspace::reading::Reading::new(ctx.repo_root);
+        let written = rows::Rows::read(&reading.view(), &ctx.mock_dir.join("registry"), &["tenet"]);
+        let all = canon::tenets_as_written(ctx.registry, &written);
         let examined = all.len();
         match ctx.args.first().copied().unwrap_or("totals") {
             "totals" => ToolReport::reported(render::totals_view(&all), examined),

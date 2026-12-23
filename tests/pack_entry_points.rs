@@ -108,7 +108,7 @@ fn every_preset_names_a_lint_the_pack_contributes() {
     let p = collected();
     let contributed: Vec<&str> = all_lints(&p).iter().map(|l| l.name()).collect();
 
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("presets");
+    let dir = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("presets");
     let mut checked = 0;
     for entry in std::fs::read_dir(&dir).expect("presets dir") {
         let path = entry.expect("dir entry").path();
@@ -153,7 +153,7 @@ fn every_preset_names_a_lint_the_pack_contributes() {
             and presets/ is never loaded"]
 fn every_preset_config_key_is_declared_by_its_lint() {
     let p = collected();
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("presets");
+    let dir = std::path::Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("presets");
     for entry in std::fs::read_dir(&dir).expect("presets dir") {
         let path = entry.expect("dir entry").path();
         if path.extension().and_then(|e| e.to_str()) != Some("toml") {

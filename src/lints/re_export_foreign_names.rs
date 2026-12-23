@@ -29,7 +29,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
+use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity, line_lint_allowed};
 use tree_sitter::Node;
 
 use crate::dep_surface::{
@@ -48,7 +48,7 @@ use crate::paths::{
     under_cfg_test,
     use_leaves,
 };
-use crate::util::{err_in_file, line_lint_allowed, txt};
+use crate::util::{err_in_file, txt};
 
 pub const NAME: &str = "re-export-foreign-names";
 
@@ -197,9 +197,6 @@ fn own_signatures(
                 return;
             }
             let line = item.start_position().row + 1;
-            if line_lint_allowed(src.lines().nth(line - 1).unwrap_or(""), NAME) {
-                return;
-            }
             let label = item
                 .child_by_field_name("name")
                 .map(|n| txt(n, src).to_string())
@@ -409,6 +406,7 @@ fn carried_surfaces(
                 return;
             }
             let line = node.start_position().row + 1;
+            // a marked re-export carries nothing, so an unmarked one of the same item is still read
             if line_lint_allowed(file.text.lines().nth(line - 1).unwrap_or(""), NAME) {
                 return;
             }

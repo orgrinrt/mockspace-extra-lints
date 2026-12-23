@@ -13,9 +13,12 @@ use mockspace_extra_lints::lints::no_bare_option::NoBareOption;
 use mockspace_extra_lints::lints::no_bare_result::NoBareResult;
 use mockspace_extra_lints::lints::no_bare_static_str::NoBareStaticStr;
 use mockspace_extra_lints::lints::no_bare_string::NoBareString;
+use mockspace_extra_lints::lints::no_public_raw_field::NoPublicRawField;
 use mockspace_extra_lints::lints::no_vec_in_trait_sig::NoVecInTraitSig;
 use mockspace_lint_rules::CrateLint;
 use mockspace_lint_rules::testkit::LintFixture;
+
+mod runner;
 
 /// A crate every one of these lints holds: of arvo's family, reaching notko and the string crate.
 const HELD: &str = "[package]\nname = \"arvo-fixture\"\n\n[dependencies]\nnotko = \"0.1\"\nhilavitkutin-str = \"0.1\"\n";
@@ -165,10 +168,15 @@ fn what_only_looks_like_code_is_left_alone() {
 
 #[test]
 fn a_marker_on_the_reported_line_still_silences_it() {
-    for (lint, run, refused, _) in LINTS {
+    for (lint, _, refused, _) in LINTS {
         let bad = refused[0];
-        let source = format!("fn f<'a>(\n    a: {bad}, // lint:allow({lint}) reason: a boundary\n) {{}}\n");
-        assert_eq!(reported(*run, &source), BTreeSet::new(), "{lint}");
+        let lines = |marker: &str| -> Vec<usize> {
+            let source = format!("fn f<'a>(\n    a: {bad}, {marker}\n) {{}}\n");
+            let found = runner::found_by(lint, &[fixture(&source, HELD)]);
+            found.iter().map(|e| e.line).collect()
+        };
+        assert_eq!(lines(&format!("// lint:allow({lint}) reason: a boundary")), [0usize; 0], "{lint}");
+        assert_eq!(lines("// lint:allow(another) reason: a boundary"), [2], "the control: {lint}");
     }
 }
 
@@ -188,9 +196,56 @@ const J: Width = ONE;
 const K: PhantomData<str> = PhantomData;
 const L: <str as Named>::Out = ONE;
 const M: [Width; { let a: &str = \"a\"; 1 }] = [ONE];
+const N: Held<{ let a: &str = \"a\"; 1 }> = Held::EMPTY;
+const O: core::marker::PhantomData<str> = PhantomData;
+const P: MyPhantomData<str> = MyPhantomData::NEW;
+const Q: held::NotPhantomData<&str> = held::NotPhantomData::NEW;
 ";
     let run: Run = |f| NoBareStaticStr.check(&f.ctx());
-    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6]));
+    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6, 16, 17]));
+}
+
+/// A reference broken between its parts is read whole and reported where its `&` stands.
+#[test]
+fn a_reference_broken_over_lines_is_reported_where_it_opens() {
+    let source = "fn f<'a>(
+    a: &'a
+        str,
+    b: &
+        mut str,
+    c: &'static
+        str,
+    d: & // a comment between
+        'a mut
+        str,
+    e: &'a
+        strand,
+) {
+}
+";
+    let run: Run = |f| NoBareString.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([2, 4, 8]));
+}
+
+/// A field that is a reference to a `str` is the same raw string in each way it is written, and
+/// `&'static str` is the one that is not.
+#[test]
+fn a_string_reference_is_a_raw_field_however_it_is_written() {
+    let source = "struct S<'a> {
+    a: &'a str,
+    b: &mut str,
+    c: &'a mut str,
+    d: &&str,
+    e: &'a &str,
+    f: &'static str,
+    g: &'a Str,
+    h: &'a strand,
+    i: &'a *const &str,
+}
+struct T<'a>(&'a str, Width);
+";
+    let run: Run = |f| NoPublicRawField.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([2, 3, 4, 5, 6, 10, 12]));
 }
 
 /// The trait lint reads the whole head of a method, and only the code in it.
@@ -245,4 +300,50 @@ pub const fn split(key: &str) -> (&str, &str) {}
     };
     assert_eq!(lines(notko_only), BTreeSet::new());
     assert_eq!(lines(with_str), BTreeSet::from([3, 7]));
+}
+
+/// A `str` behind no `&'static` is the banned string in every position, one that only names it as a
+/// bound's argument among them, and a variable or the module of that name is neither.
+#[test]
+fn a_str_with_no_reference_before_it_is_reported_in_every_position() {
+    let source = "fn a(x: Cow<'a, str>) {}
+fn b(x: Box<str>) -> Rc<str> {}
+fn c(x: *const str, y: *mut str) {}
+fn d(x: impl AsRef<str>) {}
+fn e<T>(x: T) where T: Borrow<str> {}
+type F = str;
+impl Named for str {}
+fn g() { let y = held!(Box<str>); }
+fn h(x: &'static str, y: &'static mut str) {}
+fn i(x: Cow<'static, &'static str>) {}
+fn j(str: Width) -> Width { str }
+use core::str;
+fn k() { let y = str::from_utf8(x); let z = core::str::len; }
+fn l(x: strand, y: my_str) {} // a Box<str>
+fn m(x: &'static
+    str) {}
+fn n(x: &'a
+    mut str) {}
+";
+    let run: Run = |f| NoBareString.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 17]));
+}
+
+/// Among the tokens of a macro the word is a type only where one is written: a variable is compared with spaces.
+#[test]
+fn a_str_among_a_macros_tokens_is_reported_only_where_it_is_written_as_a_type() {
+    let source = "fn a() { held!(Cow<'a, str>); }
+fn b() { held!(x as *const str); }
+macro_rules! c { () => { fn d() -> Box<str> {} } }
+fn e() { assert!(str::from_utf8(x).is_ok() && core::str::from_utf8(x).is_ok()); }
+fn f() { println!(\"{}\", str); assert_eq!(str.len(), 3); dbg!(self.str); }
+fn g() { vec![S { str: x }]; }
+#[case(str)]
+fn h(x: &'static (str), y: &'static mut (str)) {}
+fn i(x: &'a (str)) {}
+fn j(x: &'static fn(str)) {}
+fn k() { assert!(n < str); assert!(str > n); assert!(str >= n); assert!(1 << str == 4); }
+";
+    let run: Run = |f| NoBareString.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 9, 10]));
 }

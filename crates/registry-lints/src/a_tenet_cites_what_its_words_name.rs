@@ -12,8 +12,9 @@
 //! is refused.
 
 use mockspace::{Lint, LintError, RegistryView, RepoContext, RepoLint, Severity};
+use rows::Rows;
 
-use crate::canon_rows::{finding, list, named, slug, text};
+use crate::canon_rows::{named, slug, tenet_rows, text};
 
 pub fn repo_lint() -> Box<dyn RepoLint> {
     Box::new(ATenetCitesWhatItsWordsName)
@@ -35,11 +36,11 @@ impl Lint for ATenetCitesWhatItsWordsName {
 
 impl RepoLint for ATenetCitesWhatItsWordsName {
     fn check_repo(&self, ctx: &RepoContext) -> Vec<LintError> {
-        check(ctx.registry())
+        check(ctx.registry(), &tenet_rows(ctx.view(), ctx.mock_dir))
     }
 }
 
-fn check(reg: &RegistryView) -> Vec<LintError> {
+fn check(reg: &RegistryView, rows: &Rows) -> Vec<LintError> {
     let is_tenet = |w: &str| reg.row(&format!("tenet::{w}")).is_some();
     let mut out = Vec::new();
     for q in reg.rows_in("tenet") {
@@ -53,15 +54,16 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
                 }
             }
         }
-        let cites = list(reg, q, "cites");
+        let cites = rows.list(reg, q, "cites");
         let missing: Vec<String> = names
             .iter()
             .filter(|n| !cites.contains(n))
             .map(|n| format!("`{n}`"))
             .collect();
         if !missing.is_empty() {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
+                q,
                 format!(
                     "`{q}` names {} in its words and does not cite them; add them to its `cites`",
                     missing.join(", ")
@@ -74,8 +76,9 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
             .map(|c| format!("`{c}`"))
             .collect();
         if !extra.is_empty() {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
+                q,
                 format!("`{q}` cites {} where its words do not name them; `cites` holds only the tenets its `what` and `because` name", extra.join(", ")),
             ));
         }
@@ -89,7 +92,7 @@ mod tests {
     use crate::canon_rows::testkit::view;
 
     fn findings(rows: &[(&str, &[(&str, &str)])]) -> Vec<String> {
-        check(&view(rows)).into_iter().map(|e| e.message).collect()
+        check(&view(rows), &Rows::default()).into_iter().map(|e| e.message).collect()
     }
 
     #[test]

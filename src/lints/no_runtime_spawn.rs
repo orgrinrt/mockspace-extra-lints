@@ -2,9 +2,10 @@
 //! `rayon::spawn`, and similar thread/task launchers. Concurrency in the
 //! stack is scheduler-managed, not ad-hoc.
 
+use mockspace_extra_mask::masked;
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{err, line_lint_allowed};
+use crate::util::err;
 
 const PATTERNS: &[&str] = &[
     "std::thread::spawn",
@@ -35,14 +36,7 @@ impl CrateLint for NoRuntimeSpawn {
             return Vec::new();
         }
         let mut out = Vec::new();
-        for (idx, line) in ctx.source().lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            if line_lint_allowed(line, "no-runtime-spawn") {
-                continue;
-            }
+        for (idx, line) in masked(ctx.source()).lines().enumerate() {
             for p in PATTERNS {
                 if line.contains(p) {
                     out.push(err(

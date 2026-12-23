@@ -10,7 +10,7 @@
 
 use mockspace::RegistryView;
 
-use crate::canon_rows::{list, text};
+use crate::canon_rows::text;
 
 /// What a stamp is, as `check` says it beside a stamped row.
 pub const STAMPED: &str =
@@ -90,6 +90,6 @@ pub fn stamped(reg: &RegistryView, q: &str) -> bool {
 
 /// Whether the row `q` binds: nothing supersedes it and its standing binds.
 pub fn binding(reg: &RegistryView, q: &str) -> bool {
-    list(reg, q, "superseded_by").is_empty()
+    text(reg, q, "superseded_by").is_none()
         && Standing::of(text(reg, q, "standing").unwrap_or("")).binds()
 }

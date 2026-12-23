@@ -10,7 +10,9 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-const ROOT: &str = env!("CARGO_MANIFEST_DIR");
+/// This checkout, read as the tests run: a binary two checkouts share holds the first one's path.
+static ROOT: std::sync::LazyLock<PathBuf> =
+    std::sync::LazyLock::new(|| PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()));
 
 fn manifest(dir: &Path) -> toml::Table {
     let text = std::fs::read_to_string(dir.join("Cargo.toml")).expect("a crate has a manifest");
@@ -34,7 +36,7 @@ fn path_dependencies(dir: &Path, root: &toml::Table) -> Vec<PathBuf> {
             }
             let inherited = spec.get("workspace").and_then(|w| w.as_bool()) == Some(true);
             let path = workspace?.get(name)?.get("path")?.as_str()?;
-            inherited.then(|| Path::new(ROOT).join(path))
+            inherited.then(|| ROOT.join(path))
         })
         .map(|p| p.canonicalize().expect("a path dependency is there"))
         .collect()
@@ -43,7 +45,7 @@ fn path_dependencies(dir: &Path, root: &toml::Table) -> Vec<PathBuf> {
 /// Every source directory the guard is run over: the root's, and each crate's the root package
 /// reaches outside the tools.
 fn guarded() -> Vec<PathBuf> {
-    let root_dir = Path::new(ROOT).canonicalize().expect("the root is there");
+    let root_dir = ROOT.as_path().canonicalize().expect("the root is there");
     let root = manifest(&root_dir);
     let tools = root_dir.join("crates/tools");
     let mut reached = BTreeSet::new();
@@ -54,11 +56,11 @@ fn guarded() -> Vec<PathBuf> {
         }
         next.extend(path_dependencies(&dir, &root));
     }
-    let mut dirs = vec![Path::new(ROOT).join("src")];
+    let mut dirs = vec![ROOT.join("src")];
     dirs.extend(
         reached
             .into_iter()
-            .filter_map(|d| d.strip_prefix(&root_dir).ok().map(|rel| Path::new(ROOT).join(rel)))
+            .filter_map(|d| d.strip_prefix(&root_dir).ok().map(|rel| ROOT.join(rel)))
             .map(|d| d.join("src"))
             .filter(|d| d.is_dir()),
     );
@@ -81,7 +83,7 @@ fn read_by_the_guard(path: &Path) -> bool {
 fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
     for entry in std::fs::read_dir(dir).expect("a source directory") {
         let path = entry.expect("an entry").path();
-        let rel = path.strip_prefix(ROOT).unwrap_or(&path).to_path_buf();
+        let rel = path.strip_prefix(&*ROOT).unwrap_or(&path).to_path_buf();
         if path.is_dir() {
             sources(&path, out);
         } else if read_by_the_guard(&rel) {
@@ -118,7 +120,7 @@ fn every_guarded_directory_reads_through_the_view_only() {
 #[test]
 fn the_guard_reads_the_registry_lints() {
     assert!(
-        guarded().contains(&Path::new(ROOT).join("crates/registry-lints/src")),
+        guarded().contains(&ROOT.join("crates/registry-lints/src")),
         "{:?}",
         guarded()
     );
@@ -151,7 +153,7 @@ fn every_registered_lint_is_declared_where_the_guard_reads() {
 
 #[test]
 fn a_tool_crate_is_not_where_the_guard_reads() {
-    let tools = Path::new(ROOT).join("crates/tools/tickets/src");
+    let tools = ROOT.join("crates/tools/tickets/src");
     assert!(!guarded().contains(&tools));
     assert!(!read_by_the_guard(Path::new("crates/tools/tickets/src/lint.rs")));
     assert!(!read_by_the_guard(Path::new("crates/registry-lints/src/ratchets_tests.rs")));
@@ -163,8 +165,8 @@ fn a_crate_only_the_tools_build_on_is_not_where_the_guard_reads() {
     let dirs = guarded();
     // `corpus` opens the index for the query tools and no lint reaches it; `stamp` is one a lint
     // reaches through `registry-lints`, and `planning` one it reaches only through another crate.
-    assert!(!dirs.contains(&Path::new(ROOT).join("crates/corpus/src")), "{dirs:?}");
+    assert!(!dirs.contains(&ROOT.join("crates/corpus/src")), "{dirs:?}");
     for reached in ["crates/stamp/src", "crates/planning/src", "crates/ticket-model/src"] {
-        assert!(dirs.contains(&Path::new(ROOT).join(reached)), "{reached}: {dirs:?}");
+        assert!(dirs.contains(&ROOT.join(reached)), "{reached}: {dirs:?}");
     }
 }

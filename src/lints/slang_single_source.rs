@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use mockspace_lint_rules::{DeclaredType, Lint, LintError, RepoContext, RepoLint, Severity};
+use mockspace_lint_rules::{DeclaredType, Lint, LintError, RepoContext, RepoLint, Severity, line_lint_allowed};
 
 use crate::slang::{SlangSource, declared_types, sources};
 
@@ -88,7 +88,7 @@ fn allowed(files: &[SlangSource], rel: &str, line: usize) -> bool {
         .iter()
         .find(|f| f.rel == rel)
         .and_then(|f| f.text.lines().nth(line.saturating_sub(1)))
-        .is_some_and(|l| l.contains("lint:allow(") && l.contains(NAME))
+        .is_some_and(|l| line_lint_allowed(l, NAME))
 }
 
 #[cfg(test)]

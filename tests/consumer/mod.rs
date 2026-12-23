@@ -13,7 +13,7 @@ use mockspace_lint_rules::tool::{ToolContext, ToolReport};
 
 /// The pack's root, where its shipped `registry/` sits.
 pub fn pack_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap())
 }
 
 pub fn write(root: &Path, rel: &str, text: &str) {

@@ -12,6 +12,8 @@ use mockspace_extra_lints::lints::no_bare_static_str::NoBareStaticStr;
 use mockspace_lint_rules::CrateLint;
 use mockspace_lint_rules::testkit::LintFixture;
 
+mod runner;
+
 /// A crate of the stack's vocabulary, which every stack lint holds whatever its root declares.
 const VOCABULARY_MANIFEST: &str = "[package]\nname = \"arvo-fixture\"\n";
 
@@ -96,7 +98,7 @@ fn accepts_cfg_debug_assertions_on_enclosing_module() {
 #[test]
 fn accepts_lint_allow_inline() {
     let src = "pub const NAME: &str = \"hi\"; // lint:allow(no-bare-static-str) reason: foreign ABI; tracked: #125\n";
-    let hits = NoBareStaticStr.check(&plain_ctx(src).ctx());
+    let hits = runner::found_by("no-bare-static-str", &[plain_ctx(src)]);
     assert!(hits.is_empty(), "lint:allow must silence");
 }
 

@@ -41,6 +41,7 @@
 
 use std::collections::HashMap;
 
+use mockspace_extra_rows::Rows;
 use mockspace_lint_rules::{Lint, LintError, RegistryView, RepoContext, RepoLint, Severity};
 
 /// The lint's name, as a project's `[lints.*]` table spells it.
@@ -166,8 +167,8 @@ fn passage_is_there(ctx: &RepoContext, path: &str, last: usize) -> bool {
     ctx.view().text(ctx.repo_root.join(path)).is_some_and(|t| t.lines().count() >= last)
 }
 
-fn finding(kind: &'static str, message: String) -> LintError {
-    let mut e = LintError::error("registry".to_string(), 0, NAME, message);
+fn finding(rows: &Rows, q: &str, kind: &'static str, message: String) -> LintError {
+    let mut e = rows.finding(NAME, q, message);
     e.finding_kind = Some(kind);
     e
 }
@@ -175,6 +176,8 @@ fn finding(kind: &'static str, message: String) -> LintError {
 impl RepoLint for AProvisionalStampIsNotARatification {
     fn check_repo(&self, ctx: &RepoContext) -> Vec<LintError> {
         let reg = ctx.registry();
+        let namespaces: Vec<&str> = self.namespaces.iter().map(String::as_str).collect();
+        let rows = Rows::read(ctx.view(), &ctx.mock_dir.join("registry"), &namespaces);
         let mut out = Vec::new();
         // Each row a ratified row promotes, with the row promoting it.
         let promoted: Vec<(String, &str)> = reg
@@ -212,6 +215,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                 match (by, stamp) {
                     (None, _) => {
                         out.push(finding(
+                            &rows,
+                            q,
                             "half",
                             format!(
                                 "`{q}` carries `{STAMP}` and no `{STAMPED_BY}`. Say which route \
@@ -221,6 +226,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                         ))
                     },
                     (_, None) => out.push(finding(
+                        &rows,
+                        q,
                         "half",
                         format!(
                             "`{q}` carries `{STAMPED_BY}` and no `{STAMP}`. Say what was stamped, \
@@ -228,6 +235,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                         ),
                     )),
                     (Some(_), Some(s)) if mockspace_extra_stamp::ticket(s).is_none() => out.push(finding(
+                        &rows,
+                        q,
                         "no-ticket",
                         format!(
                             "`{q}`'s `{STAMP}` names no question ticket. A stamp stays provisional \
@@ -238,6 +247,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                 }
                 if let Some(b) = by.map(str::trim).filter(|b| !ROUTES.contains(b)) {
                     out.push(finding(
+                        &rows,
+                        q,
                         "unknown-route",
                         format!(
                             "`{q}`'s `{STAMPED_BY}` is `{b}`, which names no route onto a stamp. \
@@ -250,6 +261,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                     let cited: Vec<_> = passages(s).collect();
                     if cited.is_empty() {
                         out.push(finding(
+                            &rows,
+                            q,
                             "no-passage",
                             format!(
                                 "`{q}` is stamped by the {MAINTAINER} and its `{STAMP}` cites no \
@@ -260,6 +273,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                     }
                     for (path, last) in cited.into_iter().filter(|(p, l)| !passage_is_there(ctx, p, *l)) {
                         out.push(finding(
+                            &rows,
+                            q,
                             "passage-not-found",
                             format!(
                                 "`{q}`'s `{STAMP}` cites `{path}` to line {last}, and the \
@@ -272,6 +287,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                 let tier = reg.field(q, &self.tier_field).map(str::trim);
                 if tier == Some(self.ratified.as_str()) {
                     out.push(finding(
+                        &rows,
+                        q,
                         "on-a-ratified-row",
                         format!(
                             "`{q}` is at `{} = \"{}\"` and carries a provisional stamp. A ratified \
@@ -283,6 +300,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                     !self.stampable.is_empty() && !self.stampable.iter().any(|s| s == t)
                 }) {
                     out.push(finding(
+                        &rows,
+                        q,
                         "not-stampable",
                         format!(
                             "`{q}` is at `{} = \"{t}\"` and carries a provisional stamp. A stamp \
@@ -304,6 +323,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                 }
                 for by_row in heirs {
                     out.push(finding(
+                        &rows,
+                        q,
                         "on-a-superseded-row",
                         format!(
                             "`{q}` carries a provisional stamp and `{by_row}` supersedes it. A \
@@ -313,6 +334,8 @@ impl RepoLint for AProvisionalStampIsNotARatification {
                 }
                 for (_, by_row) in promoted.iter().filter(|(t, _)| t == slug) {
                     out.push(finding(
+                        &rows,
+                        q,
                         "ratified-still-stamped",
                         format!(
                             "`{q}` carries a provisional stamp and `{by_row}` ratifies it. The \

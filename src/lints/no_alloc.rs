@@ -8,9 +8,10 @@
 //!
 //! Where it applies is the crate's own nature, read by `crate::nature`, never a list.
 
+use mockspace_extra_mask::masked;
 use mockspace_lint_rules::{CrateLint, Lint, LintContext, LintError, Severity};
 
-use crate::util::{err, line_lint_allowed};
+use crate::util::err;
 
 const ALLOC_PATHS: &[&str] = &[
     "alloc::",
@@ -70,14 +71,7 @@ impl CrateLint for NoAlloc {
 
         let mut out = Vec::new();
 
-        for (idx, line) in ctx.source().lines().enumerate() {
-            let trimmed = line.trim_start();
-            if trimmed.starts_with("//") {
-                continue;
-            }
-            if line_lint_allowed(line, "no-alloc") {
-                continue;
-            }
+        for (idx, line) in masked(ctx.source()).lines().enumerate() {
             let lineno = idx + 1;
             let mut reported = false;
 

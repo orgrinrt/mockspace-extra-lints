@@ -29,6 +29,8 @@
 //!   is now of the stack and held, and one whose only edge to the vocabulary is a build-dependency
 //!   no longer is. `no-std` and `no-alloc` read the attribute alone, since what they ask for,
 //!   `core` and storage that does not allocate, a `no_std` crate always has.
+//! - What a crate its workspace runs only at build time holds reaches no binary, and
+//!   `no-bare-static-str` leaves that crate alone, by [`runs_only_at_build`].
 //!
 //! The dependency test is one reading of the manifest, [`names_as_dependency`], used by both: by
 //! [`is_of_the_stack`] for the edge to the vocabulary and by [`reaches_the_owner`] for the edge to
@@ -46,9 +48,11 @@
 //! - `[build-dependencies]` do not: they build `build.rs`, and nothing of theirs is in scope in
 //!   `src/`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use mockspace_lint_rules::LintContext;
+
+pub use build_time::runs_only_at_build;
 
 use crate::util::Category;
 
@@ -110,26 +114,36 @@ fn manifest<'a>(ctx: &LintContext<'a>) -> Option<&'a toml::Table> {
     read_toml(ctx, &ctx.crate_dir().join("Cargo.toml"))
 }
 
-/// The `[workspace.dependencies]` table a `workspace = true` entry of the crate inherits from, found
-/// as cargo finds the workspace: the directory `package.workspace` names, else the nearest manifest
-/// at or above the crate's own that declares `[workspace]`. Nothing where there is none.
+/// The `[workspace.dependencies]` table a `workspace = true` entry of the crate inherits from.
 fn workspace_dependencies<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<&'a toml::Table> {
-    let root = match own
-        .get("package")
-        .and_then(|p| p.get("workspace"))
-        .and_then(toml::Value::as_str)
-    {
-        Some(dir) => read_toml(ctx, &ctx.crate_dir().join(dir).join("Cargo.toml")),
-        None => {
-            ctx.crate_dir()
-                .ancestors()
-                .filter_map(|dir| read_toml(ctx, &dir.join("Cargo.toml")))
-                .find(|m| m.contains_key("workspace"))
-        },
-    }?;
-    root.get("workspace")
+    workspace_root(ctx, ctx.crate_dir(), own)?
+        .1
+        .get("workspace")
         .and_then(|w| w.get("dependencies"))
         .and_then(toml::Value::as_table)
+}
+
+/// The directory of the workspace the crate in `dir` is in, and its manifest, found as cargo finds it: the
+/// directory `package.workspace` names, else the nearest one at or above the crate whose manifest
+/// declares `[workspace]`. Nothing where there is none.
+fn workspace_root<'a>(
+    ctx: &LintContext<'a>,
+    dir: &Path,
+    own: &toml::Table,
+) -> Option<(PathBuf, &'a toml::Table)> {
+    let named = own
+        .get("package")
+        .and_then(|p| p.get("workspace"))
+        .and_then(toml::Value::as_str);
+    let at = |dir: PathBuf| read_toml(ctx, &dir.join("Cargo.toml")).map(|m| (dir, m));
+    match named {
+        Some(named) => at(dir.join(named)),
+        None => {
+            dir.ancestors()
+                .filter_map(|dir| at(dir.to_path_buf()))
+                .find(|(_, m)| m.contains_key("workspace"))
+        },
+    }
 }
 
 /// Whether the crate is of the stack: one of the vocabulary's own crates, or a `#![no_std]` crate
@@ -205,13 +219,24 @@ pub fn names_as_dependency(
     workspace: Option<&toml::Table>,
     wanted: impl Fn(&str) -> bool,
 ) -> bool {
-    let top = manifest.get("dependencies").and_then(toml::Value::as_table);
+    names_under("dependencies", manifest, workspace, wanted)
+}
+
+/// [`names_as_dependency`] over the tables of one `kind` of edge, `dependencies` or
+/// `build-dependencies`, on any target.
+fn names_under(
+    kind: &str,
+    manifest: &toml::Table,
+    workspace: Option<&toml::Table>,
+    wanted: impl Fn(&str) -> bool,
+) -> bool {
+    let top = manifest.get(kind).and_then(toml::Value::as_table);
     let per_target = manifest
         .get("target")
         .and_then(toml::Value::as_table)
         .into_iter()
         .flat_map(|targets| targets.values())
-        .filter_map(|target| target.get("dependencies").and_then(toml::Value::as_table));
+        .filter_map(|target| target.get(kind).and_then(toml::Value::as_table));
     top.into_iter()
         .chain(per_target)
         .flat_map(|table| table.iter())
@@ -274,5 +299,6 @@ pub fn crate_prelude(source: &str) -> String {
     kept.join("\n")
 }
 
+mod build_time;
 #[cfg(test)]
 mod tests;

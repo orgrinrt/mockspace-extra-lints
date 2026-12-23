@@ -49,3 +49,6 @@ pub fn collect(pack: &mut LintPack) {
         every_fixme_names_a_ticket::repo_lint(),
     ]);
 }
+
+#[cfg(test)]
+mod finding_place_tests;

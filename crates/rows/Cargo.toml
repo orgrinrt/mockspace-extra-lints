@@ -1,0 +1,16 @@
+[package]
+name = "mockspace-extra-rows"
+description = "The rows of a mockspace registry as its files write them: where each one stands, and each list field as the entries it was written with."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+mockspace.workspace = true
+mockspace-registry.workspace = true
+# the fold a namespace is named by, which the registry reads one through
+mockspace-refnames.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

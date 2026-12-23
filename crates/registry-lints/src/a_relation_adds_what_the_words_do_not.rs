@@ -12,8 +12,9 @@
 //! tool that reads both.
 
 use mockspace::{Lint, LintError, RegistryView, RepoContext, RepoLint, Severity};
+use rows::Rows;
 
-use crate::canon_rows::{finding, linked, named, slug, text};
+use crate::canon_rows::{linked, named, slug, tenet_rows, text};
 
 pub fn repo_lint() -> Box<dyn RepoLint> {
     Box::new(ARelationAddsWhatTheWordsDoNot)
@@ -35,16 +36,16 @@ impl Lint for ARelationAddsWhatTheWordsDoNot {
 
 impl RepoLint for ARelationAddsWhatTheWordsDoNot {
     fn check_repo(&self, ctx: &RepoContext) -> Vec<LintError> {
-        check(ctx.registry())
+        check(ctx.registry(), &tenet_rows(ctx.view(), ctx.mock_dir))
     }
 }
 
-fn check(reg: &RegistryView) -> Vec<LintError> {
+fn check(reg: &RegistryView, rows: &Rows) -> Vec<LintError> {
     let is_tenet = |w: &str| reg.row(&format!("tenet::{w}")).is_some();
     let mut out = Vec::new();
     for q in reg.rows_in("tenet") {
         let id = slug(q);
-        let links = linked(reg, q, "related", "tenet");
+        let links = linked(reg, rows, q, "related", "tenet");
         if links.is_empty() {
             continue;
         }
@@ -60,8 +61,9 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
         let mut named_already: Vec<String> = Vec::new();
         for r in &links {
             if *r == id {
-                out.push(finding(
+                out.push(rows.finding(
                     NAME,
+                    q,
                     format!("`{q}` links itself in `related`; remove `tenet::{id}`"),
                 ));
             } else if in_words.contains(r) {
@@ -73,8 +75,9 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
             seen.push(r);
         }
         if !named_already.is_empty() {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
+                q,
                 format!(
                     "`{q}` links {} in `related` and its words name it; a tenet its words name is in `cites`, so remove the link",
                     named_already.join(", ")
@@ -82,8 +85,9 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
             ));
         }
         if !twice.is_empty() {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
+                q,
                 format!("`{q}` links {} twice in `related`", twice.join(", ")),
             ));
         }
@@ -97,7 +101,7 @@ mod tests {
     use crate::canon_rows::testkit::view;
 
     fn findings(rows: &[(&str, &[(&str, &str)])]) -> Vec<String> {
-        check(&view(rows)).into_iter().map(|e| e.message).collect()
+        check(&view(rows), &Rows::default()).into_iter().map(|e| e.message).collect()
     }
 
     #[test]

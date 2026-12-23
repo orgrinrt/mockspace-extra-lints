@@ -98,7 +98,10 @@ fn a_ticket_a_live_marker_cites_is_left_open_and_named_unless_a_successor_takes_
     assert_eq!(left.left, [a.clone()]);
     assert!(left.closed.is_empty());
     assert_eq!(state(&s, &a), "backlog");
-    let handed = close_gone(&s.root, &Lost, &sweep(Some(&next), &cited)).unwrap();
+    // a marker the successor cannot take is still one that would be left citing the ticket
+    let kept = close_gone(&s.root, &Lost, &sweep(Some(&next), &cited)).unwrap();
+    assert_eq!(kept.left, [a.clone()]);
+    let handed = close_gone(&s.root, &Lost, &sweep(Some(&next), &uncited)).unwrap();
     assert_eq!(handed.closed, [a.clone()]);
     assert_eq!(state(&s, &a), "dropped");
 }

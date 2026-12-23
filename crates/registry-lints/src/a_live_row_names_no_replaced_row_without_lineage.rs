@@ -22,8 +22,9 @@
 //! a bare `lineage` edit and is for a reader to look for.
 
 use mockspace::{Lint, LintError, RegistryView, RepoContext, RepoLint, Severity};
+use rows::Rows;
 
-use crate::canon_rows::{finding, fingerprint, linked, list, named, slug, text};
+use crate::canon_rows::{fingerprint, linked, named, slug, tenet_rows, text};
 
 pub fn repo_lint() -> Box<dyn RepoLint> {
     Box::new(ALiveRowNamesNoReplacedRowWithoutLineage)
@@ -45,16 +46,16 @@ impl Lint for ALiveRowNamesNoReplacedRowWithoutLineage {
 
 impl RepoLint for ALiveRowNamesNoReplacedRowWithoutLineage {
     fn check_repo(&self, ctx: &RepoContext) -> Vec<LintError> {
-        check(ctx.registry())
+        check(ctx.registry(), &tenet_rows(ctx.view(), ctx.mock_dir))
     }
 }
 
 /// Where a replaced row's chain of successors ends: the first row down it that nothing replaces.
-fn terminal<'a>(reg: &'a RegistryView, id: &'a str) -> &'a str {
+fn terminal<'a>(reg: &'a RegistryView, rows: &Rows, id: &'a str) -> &'a str {
     let mut at = id;
     // A cycle is a defect of its own; the bound only keeps this from looping on one.
     for _ in 0 .. 64 {
-        let next = list(reg, &format!("tenet::{at}"), "superseded_by");
+        let next = rows.list(reg, &format!("tenet::{at}"), "superseded_by");
         match next.first() {
             Some(n) => at = n,
             None => break,
@@ -63,17 +64,17 @@ fn terminal<'a>(reg: &'a RegistryView, id: &'a str) -> &'a str {
     at
 }
 
-fn replaced(reg: &RegistryView, id: &str) -> bool {
+fn replaced(reg: &RegistryView, rows: &Rows, id: &str) -> bool {
     reg.row(&format!("tenet::{id}")).is_some()
-        && !list(reg, &format!("tenet::{id}"), "superseded_by").is_empty()
+        && !rows.list(reg, &format!("tenet::{id}"), "superseded_by").is_empty()
 }
 
-fn check(reg: &RegistryView) -> Vec<LintError> {
-    let is_replaced = |w: &str| replaced(reg, w);
+fn check(reg: &RegistryView, rows: &Rows) -> Vec<LintError> {
+    let is_replaced = |w: &str| replaced(reg, rows, w);
     let mut out = Vec::new();
     for q in reg.rows_in("tenet") {
         let id = slug(q);
-        if !list(reg, q, "superseded_by").is_empty() {
+        if !rows.list(reg, q, "superseded_by").is_empty() {
             continue;
         }
         let what = text(reg, q, "what").unwrap_or_default();
@@ -86,31 +87,33 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
                 }
             }
         }
-        let linked_tenets = linked(reg, q, "related", "tenet");
-        for n in list(reg, q, "cites").into_iter().chain(linked_tenets) {
+        let linked_tenets = linked(reg, rows, q, "related", "tenet");
+        for n in rows.list(reg, q, "cites").into_iter().chain(linked_tenets) {
             if is_replaced(n) && !names.contains(&n) {
                 names.push(n);
             }
         }
         let now = fingerprint(what, because);
-        let entries = list(reg, q, "lineage");
+        let entries = rows.list(reg, q, "lineage");
         for n in &names {
             let held = entries
                 .iter()
                 .find_map(|e| e.split_once(':').filter(|(r, _)| r == n));
             match held {
-                None => out.push(finding(
+                None => out.push(rows.finding(
                     NAME,
+                    q,
                     format!(
                         "`{q}` names `{n}`, a replaced row now ending at `{t}`; point it at `{t}`, or mark the cite as lineage with `lineage = [\"{n}:{now}\"]` if the sentence is deliberately about the replaced row",
-                        t = terminal(reg, n)
+                        t = terminal(reg, rows, n)
                     ),
                 )),
-                Some((_, fp)) if fp != now => out.push(finding(
+                Some((_, fp)) if fp != now => out.push(rows.finding(
                     NAME,
+                    q,
                     format!(
                         "`{q}` marks `{n}` as lineage and its content has changed since; the cite now maps to what it means today, so point it at `{t}`",
-                        t = terminal(reg, n)
+                        t = terminal(reg, rows, n)
                     ),
                 )),
                 Some(_) => {}
@@ -118,20 +121,23 @@ fn check(reg: &RegistryView) -> Vec<LintError> {
         }
         for e in &entries {
             let Some((r, _)) = e.split_once(':') else {
-                out.push(finding(
+                out.push(rows.finding(
                     NAME,
+                    q,
                     format!("`{q}` has a `lineage` entry `{e}` that is not `<replaced id>:<fingerprint>`"),
                 ));
                 continue;
             };
             if !is_replaced(r) {
-                out.push(finding(
+                out.push(rows.finding(
                     NAME,
+                    q,
                     format!("`{q}` marks `{r}` as lineage and no tenet by that id is replaced; drop the entry"),
                 ));
             } else if !names.contains(&r) {
-                out.push(finding(
+                out.push(rows.finding(
                     NAME,
+                    q,
                     format!("`{q}` marks `{r}` as lineage and no longer names it; drop the entry"),
                 ));
             }
@@ -146,7 +152,7 @@ mod tests {
     use crate::canon_rows::testkit::view;
 
     fn findings(rows: &[(&str, &[(&str, &str)])]) -> Vec<String> {
-        check(&view(rows)).into_iter().map(|e| e.message).collect()
+        check(&view(rows), &Rows::default()).into_iter().map(|e| e.message).collect()
     }
 
     const OLD: (&str, &[(&str, &str)]) = ("tenet::old", &[("what", "x"), ("superseded_by", "mid")]);

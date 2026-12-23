@@ -83,6 +83,15 @@ fn a_marked_copy_is_let_through() {
 }
 
 #[test]
+fn a_marker_for_another_lint_lets_no_copy_through() {
+    let found = tree(&[
+        (ALPHA, "module light;\nfloat falloff(float d) { return d; }\n"),
+        (BETA, "module shade;\nfloat falloff(float d) { return d; } // lint:allow(no-std) unlike slang-no-duplicate-fn\n"),
+    ]);
+    assert_eq!(found.len(), 1, "{found:?}");
+}
+
+#[test]
 fn a_comment_that_names_a_function_is_not_a_copy() {
     let found = tree(&[
         (ALPHA, "module light;\nfloat falloff(float d) { return d; }\n"),
