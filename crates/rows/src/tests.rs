@@ -79,6 +79,9 @@ fn an_entry_beside_an_expression_keeps_its_comma() {
     let twice = read(&[("a.toml", "[[tenet]]\nid = \"a\"\ncites = [\"{{ e }}\", \"b\", \"{{ f }}\"]\n")]);
     let reg = joined("cites", "a, b, b, z");
     assert_eq!(twice.list(&reg, "tenet::a", "cites"), ["a", "b", "b", "z"], "nor here");
+    let over = read(&[("a.toml", "[[tenet]]\nid = \"a\"\ncites = [\"{{ e }}\", \"a, a\", \"{{ f }}\"]\n")]);
+    let reg = joined("cites", "v, a, a, a, z");
+    assert_eq!(over.list(&reg, "tenet::a", "cites").len(), 5, "one overlapping the first is a second");
 }
 
 #[test]

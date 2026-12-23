@@ -89,12 +89,14 @@ fn is_among_tokens(node: Node) -> bool {
     })
 }
 
-/// Whether a `str` among tokens stands where only a type does: in angle brackets, behind a raw pointer
-/// or as what is returned. In any other place it may as well be a variable, so it is left alone.
+/// Whether a `str` among tokens stands where a type is written: closed in by an angle bracket with no
+/// space between, behind a raw pointer or as what is returned. A comparison is written with spaces, and
+/// in any other place the word may as well be a variable, so there it is left alone.
 fn is_a_type_among_tokens(before: &str, after: &str) -> bool {
-    let (before, after) = (before.trim_end(), after.trim_start());
-    let opened = ["<", "->", "*const", "*mut"].iter().any(|t| before.ends_with(t));
-    (opened || after.starts_with('>')) && !after.starts_with("::") && !after.starts_with('.')
+    let opened = ["->", "*const", "*mut"].iter().any(|t| before.trim_end().ends_with(t));
+    let bracketed = before.ends_with('<') || after.starts_with('>');
+    let after = after.trim_start();
+    (opened || bracketed) && !after.starts_with("::") && !after.starts_with('.')
 }
 
 /// Whether the code before a type ends in a reference the type is settled by: one written `&`, a

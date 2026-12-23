@@ -174,8 +174,12 @@ fn parted<'a>(held: &'a str, written: &[&str]) -> Option<Vec<&'a str>> {
             Some(next) if is_expression(next) => return None,
             Some(next) => {
                 let next = format!("{JOIN}{next}");
-                let mut ends = rest.match_indices(&next).map(|(at, _)| at);
-                ends.next().filter(|_| ends.next().is_none())?
+                let end = rest.find(&next)?;
+                // from one byte on, the separator's comma, so one overlapping the first is seen too
+                if rest[end + 1 ..].contains(&next) {
+                    return None;
+                }
+                end
             },
         };
         out.push(&rest[.. end]);

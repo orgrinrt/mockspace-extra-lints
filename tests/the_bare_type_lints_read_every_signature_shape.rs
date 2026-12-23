@@ -329,9 +329,9 @@ fn n(x: &'a
     assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 17]));
 }
 
-/// Among the tokens of a macro the word is a type only where nothing else can stand.
+/// Among the tokens of a macro the word is a type only where one is written: a variable is compared with spaces.
 #[test]
-fn a_str_among_a_macros_tokens_is_reported_only_where_it_is_a_type() {
+fn a_str_among_a_macros_tokens_is_reported_only_where_it_is_written_as_a_type() {
     let source = "fn a() { held!(Cow<'a, str>); }
 fn b() { held!(x as *const str); }
 macro_rules! c { () => { fn d() -> Box<str> {} } }
@@ -342,6 +342,7 @@ fn g() { vec![S { str: x }]; }
 fn h(x: &'static (str), y: &'static mut (str)) {}
 fn i(x: &'a (str)) {}
 fn j(x: &'static fn(str)) {}
+fn k() { assert!(n < str); assert!(str > n); assert!(str >= n); assert!(1 << str == 4); }
 ";
     let run: Run = |f| NoBareString.check(&f.ctx());
     assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 9, 10]));
