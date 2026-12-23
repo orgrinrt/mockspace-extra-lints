@@ -173,6 +173,9 @@ fn a_comment_that_only_cites_rows_is_no_words_of_the_line_it_closes() {
         "<!--research::a_note::the_heading-->",
         "<!-- ember-renderer::a_row -->",
         "<!-- tenet::a_rule --> <!-- tenet::b_rule -->",
+        "<!-- research::a_note::12 -->",
+        "<!-- research::a_note::3..9 -->",
+        "<!-- research::a_note<md>::the_heading -->",
     ] {
         assert_eq!(
             against(&format!("A rule holds. {comment}"), "A rule holds."),
@@ -203,6 +206,7 @@ fn a_comment_that_says_anything_else_is_words_and_so_is_one_inside_a_line() {
         "A rule holds. <!-- a_rule -->",
         "A rule holds. <!-- -->",
         "A rule holds. <!-- tenet::a_rule",
+        "A rule holds. <!-- see <!-- tenet::a_rule -->",
         "A rule <!-- tenet::a_rule --> holds.",
     ] {
         assert!(
@@ -223,4 +227,15 @@ fn words_that_differ_beside_a_citing_comment_are_told_without_it() {
             quoted: "A rule held.".into(),
         }
     );
+}
+
+#[test]
+fn a_comment_the_first_one_opens_is_read_from_where_it_opens() {
+    // the second `<!--` is inside the comment the first one opened, so the comment says more
+    let line = "A rule holds. <!-- see <!-- tenet::a_rule -->";
+    assert_eq!(against(line, "A rule holds. <!-- see"), Verdict::Differs {
+        at:     1,
+        cited:  line.into(),
+        quoted: "A rule holds. <!-- see".into(),
+    });
 }

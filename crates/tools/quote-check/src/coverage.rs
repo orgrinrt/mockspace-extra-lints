@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::citing::words_of;
 use crate::locator::Lines;
 use crate::source::Source;
 
@@ -55,7 +56,7 @@ pub fn measure(
             .unwrap_or_default();
         let Some(lines) = source.lines(rev, path) else { continue };
         let worded: Vec<usize> = (1 ..= lines.len())
-            .filter(|n| !lines[n - 1].trim().is_empty())
+            .filter(|n| !words_of(&lines[n - 1]).trim().is_empty())
             .collect();
         let held = &ranges[path];
         let open = worded

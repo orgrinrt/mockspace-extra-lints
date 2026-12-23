@@ -22,6 +22,7 @@
 //! some other kind of place, files of a package registry or one forge's links, writes its own tool on
 //! them and registers it in its own pack, and the ladder stays the one this tool reads by.
 
+mod citing;
 pub mod compare;
 mod coverage;
 pub mod locator;
@@ -68,6 +69,11 @@ struct Options<'a> {
 impl<'a> Options<'a> {
     /// The arguments of a run, over the fields the project names: a flag given wins over them.
     fn read(args: &[&'a str], fields: &'a Fields) -> Result<Self, String> {
+        if let Some(key) = fields.unfit {
+            return Err(format!(
+                "`{key}` under `[tools.quote-check]` wants the name of one field"
+            ));
+        }
         let mut o = Self {
             namespace: "",
             source:    "",
@@ -127,6 +133,8 @@ struct Fields {
     quote: String,
     doc:   String,
     rev:   String,
+    /// The key the project set to something that is no one name, which a run says before it reads.
+    unfit: Option<&'static str>,
 }
 
 impl Default for Fields {
@@ -135,6 +143,7 @@ impl Default for Fields {
             quote: "quote".to_owned(),
             doc:   "doc".to_owned(),
             rev:   "rev".to_owned(),
+            unfit: None,
         }
     }
 }
@@ -195,8 +204,10 @@ impl Tool for QuoteCheck {
             (DOC_KEY, &mut self.fields.doc),
             (REV_KEY, &mut self.fields.rev),
         ] {
-            if let Some(name) = params.one(key) {
-                *field = name.to_owned();
+            match (params.one(key), params.list(key)) {
+                (Some(name), _) => *field = name.to_owned(),
+                (None, Some(_)) => self.fields.unfit = Some(key),
+                (None, None) => {},
             }
         }
     }

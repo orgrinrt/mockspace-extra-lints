@@ -118,3 +118,26 @@ fn a_field_the_project_leaves_out_keeps_its_name() {
     let o = Options::read(&["tenet", "../clone"], &tool.fields).unwrap();
     assert_eq!((o.quote, o.doc, o.rev), ("quote", "source", "rev"));
 }
+
+#[test]
+fn a_field_named_by_a_list_is_refused_and_not_passed_over() {
+    let mut params = ToolParams::new();
+    params.set("doc", vec!["source".to_owned(), "place".to_owned()]);
+    let mut tool = QuoteCheck::default();
+    tool.configure(&params);
+    let why = Options::read(&["tenet", "../clone"], &tool.fields)
+        .err()
+        .expect("refused");
+    assert!(
+        why.contains("`doc`") && why.contains("[tools.quote-check]"),
+        "{why}"
+    );
+    // THE CONTROL: the flag names the field for this run.
+    assert!(
+        Options::read(
+            &["tenet", "../clone", "--doc", "source"],
+            &configured(&[]).fields
+        )
+        .is_ok()
+    );
+}

@@ -12,3 +12,5 @@ publish.workspace = true
 mockspace.workspace = true
 # what a reference is, to tell a comment that only cites rows from one that says something
 mockspace-refnames.workspace = true
+# a citation of a document, and the names of its place in it
+mockspace-registry.workspace = true

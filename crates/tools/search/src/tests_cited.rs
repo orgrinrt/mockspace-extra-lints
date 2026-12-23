@@ -115,3 +115,54 @@ fn a_config_that_does_not_read_is_said_and_not_answered_as_uncited() {
         r.output
     );
 }
+
+#[test]
+fn every_field_that_cites_is_read_and_a_heading_or_extension_too_many_still_reaches() {
+    let p = planted("fields");
+    let note = "research::t202611120700_data_ref_architecture::t017_shadow";
+    for (field, cited) in [
+        ("cites", format!("{note}::the_shadow_tree")),
+        ("related", format!("{note}::no_such_heading")),
+        ("provenance", format!("{note}<md>::the_shadow_tree")),
+    ] {
+        let out = output(&p.ask(&citing(field, &[("tenet::a", &cited)]), &["shadow", "tree"]))
+            .to_string();
+        assert_eq!(mark(&out, NOTE), "cited by 1 row", "{field}: {out}");
+    }
+}
+
+#[test]
+fn a_listing_with_no_words_marks_what_a_row_cites_as_a_question_does() {
+    let p = planted("listing");
+    let reg = citing("provenance", &[(
+        "tenet::a",
+        "panel::first::summary::what_was_said",
+    )]);
+    let out = output(&p.ask(&reg, &["--newest"])).to_string();
+    assert_eq!(mark(&out, PANEL), "cited by 1 row", "{out}");
+    assert_eq!(mark(&out, NOTE), "UNCITED", "{out}");
+}
+
+#[test]
+fn a_root_written_the_long_way_round_reaches_its_documents_and_one_outside_cites_none() {
+    let p = planted("roundabout");
+    let outside = p.repo.parent().unwrap().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("far.md"), "# Far\n").unwrap();
+    p.file(
+        "mockspace.toml",
+        "[ref.roots.research]\npath = \"mock/../mock/./research\"\n\n[ref.roots.far]\npath = \"../outside\"\n",
+    );
+    p.refresh();
+    let note = "research::t202611120700_data_ref_architecture::t017_shadow::the_shadow_tree";
+    let reg = citing("provenance", &[(
+        "tenet::a",
+        &format!("{note}, far::far::far"),
+    )]);
+    let out = output(&p.ask(&reg, &["shadow", "tree"])).to_string();
+    assert_eq!(mark(&out, NOTE), "cited by 1 row", "{out}");
+    assert!(
+        out.contains("  1 of the "),
+        "the document outside the repository is not counted: {out}"
+    );
+}

@@ -2,11 +2,11 @@
 //! the documents the rows cite, and the day the canon last spoke on the subject.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use corpus::Query;
 use mockspace::tool::ToolContext;
-use mockspace_registry::{Env, FileRef, Location, list};
+use mockspace_registry::{Env, FileRef, Location, cache_scope, list};
 use muisti::repo::RepoIndex;
 
 /// Fields that are citations rather than prose. A hit in one says a document or a
@@ -208,14 +208,18 @@ pub(crate) fn rank_keywords(
 /// telling those apart is the difference between a search and a worklist.
 ///
 /// A citation is read and followed by the engine's own reader of one, over the roots
-/// `mockspace.toml` declares, so a document counts as cited here exactly where the engine's check
-/// finds the citation resolved.
+/// `mockspace.toml` declares. A document counts as cited wherever a citation reaches it: one whose
+/// heading is gone, or that names an extension it need not, still says the row came from there, and the
+/// engine's own check is what reports the citation.
 ///
 /// # Errors
 ///
 /// A `mockspace.toml` that does not read, since every document would come back uncited.
 pub(crate) fn cited_files(ctx: &ToolContext<'_>) -> Result<BTreeMap<String, usize>, String> {
     let env = Env::from_dir(ctx.mock_dir)?;
+    let root = resolved(ctx.repo_root)?;
+    // each directory a citation walks through is listed once for all of them
+    let _listed = cache_scope();
     let mut cited: BTreeMap<String, usize> = BTreeMap::new();
     for ns in ctx.registry.namespaces() {
         for q in ctx.registry.rows_in(ns) {
@@ -224,7 +228,7 @@ pub(crate) fn cited_files(ctx: &ToolContext<'_>) -> Result<BTreeMap<String, usiz
                 .iter()
                 .filter_map(|field| ctx.registry.field(q, field))
                 .flat_map(list)
-                .filter_map(|entry| cited_file(&env, ctx.repo_root, entry))
+                .filter_map(|entry| cited_file(&env, &root, entry))
                 .collect();
             for path in of_row {
                 *cited.entry(path).or_insert(0) += 1;
@@ -234,14 +238,22 @@ pub(crate) fn cited_files(ctx: &ToolContext<'_>) -> Result<BTreeMap<String, usiz
     Ok(cited)
 }
 
-/// The file a citation reaches, from `repo_root`, or nothing where the entry cites no file: another
-/// row, a root nobody declares, or a document that is not there, which are the engine's to report.
+/// A path with its links and its `..` followed, as every path here is compared.
+fn resolved(path: &Path) -> Result<PathBuf, String> {
+    path.canonicalize()
+        .map_err(|e| format!("`{}` cannot be followed: {e}", path.display()))
+}
+
+/// The file a citation reaches, from `repo_root` as [`resolved`] gives it, or nothing where the entry
+/// cites no file of the repository: another row, a root nobody declares, a document that is not there,
+/// or one outside the repository, which no index of it holds.
 fn cited_file(env: &Env, repo_root: &Path, entry: &str) -> Option<String> {
     let citation = FileRef::parse(entry)?;
     let root = env.repo_root.join(env.roots.get(&citation.root)?);
     let (Location::Found(file) | Location::NeedlessExtension(file)) = citation.locate(&root) else {
         return None;
     };
+    let file = resolved(&file).ok()?;
     let file = file.strip_prefix(repo_root).ok()?;
     Some(file.to_string_lossy().replace('\\', "/"))
 }

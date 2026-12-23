@@ -14,15 +14,14 @@
 //! A comment closing a line that only cites rows (`<!-- tenet::a_rule -->`) is no words of that line, on
 //! either side, so citing a passage where it stands changes no quote of it.
 
-use mockspace_refnames::{root_in_host_naming, standard_names};
-
+use crate::citing::words_of;
 use crate::locator::{Cited, Unreadable};
 use crate::source::{Source, split};
 
 /// How a quote stands against the lines it cites.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Verdict {
-    /// The quote is the lines.
+    /// The quote is the lines, the comments that only cite rows aside.
     Exact,
     /// Equal once space and a carriage return at the end of each line are dropped.
     Trailing,
@@ -107,51 +106,15 @@ pub fn compare(
         let end = c.lines.last().min(lines.len());
         want.extend(lines[c.lines.first() - 1 .. end].iter().cloned());
     }
-    let quoted = split(quote);
-    let several = cited.len() > 1;
-    match ladder(&want, &quoted, several, separator) {
-        Verdict::Differs {
-            ..
-        } => ladder(&uncited(&want), &uncited(&quoted), several, separator),
-        verdict => verdict,
-    }
-}
-
-/// `lines` with the comments that close a line and only cite rows dropped.
-fn uncited(lines: &[String]) -> Vec<String> {
-    lines
-        .iter()
-        .map(|l| without_citations(l).to_owned())
-        .collect()
-}
-
-/// A line without the comments closing it that hold references and nothing else, and without the space
-/// before them. A comment saying anything more is words of the line, and so is one with words after it.
-fn without_citations(line: &str) -> &str {
-    let mut rest = line;
-    while let Some((before, comment)) = rest
-        .trim_end()
-        .strip_suffix("-->")
-        .and_then(|open| open.rsplit_once("<!--"))
-    {
-        let mut cited = comment
-            .split(|c: char| c == ',' || c.is_whitespace())
-            .filter(|t| !t.is_empty())
-            .peekable();
-        if cited.peek().is_none() || !cited.all(is_reference) {
-            break;
-        }
-        rest = before.trim_end();
-    }
-    rest
-}
-
-/// Whether a text names a row or a place in a document: a root and at least one name under it, as the
-/// reference syntax reads them.
-fn is_reference(text: &str) -> bool {
-    standard_names(text)
-        .or_else(|| root_in_host_naming(text))
-        .is_some_and(|names| names.len() > 1)
+    let words = |lines: &[String]| -> Vec<String> {
+        lines.iter().map(|l| words_of(l).to_owned()).collect()
+    };
+    ladder(
+        &words(&want),
+        &words(&split(quote)),
+        cited.len() > 1,
+        separator,
+    )
 }
 
 fn ladder(want: &[String], quoted: &[String], several: bool, separator: &str) -> Verdict {
