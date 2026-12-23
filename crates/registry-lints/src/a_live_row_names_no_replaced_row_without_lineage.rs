@@ -51,7 +51,7 @@ impl RepoLint for ALiveRowNamesNoReplacedRowWithoutLineage {
 }
 
 /// Where a replaced row's chain of successors ends: the first row down it that nothing replaces.
-fn terminal<'a>(reg: &'a RegistryView, rows: &'a Rows, id: &'a str) -> &'a str {
+fn terminal<'a>(reg: &'a RegistryView, rows: &Rows, id: &'a str) -> &'a str {
     let mut at = id;
     // A cycle is a defect of its own; the bound only keeps this from looping on one.
     for _ in 0 .. 64 {

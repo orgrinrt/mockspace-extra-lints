@@ -112,6 +112,8 @@ publish = false
 mockspace = { package = "mockspace-lint-rules", git = "https://github.com/hiisi-digital/mockspace.git", branch = "dev" }
 # The registry's own slug rule, which an id is held to.
 mockspace-registry = { git = "https://github.com/hiisi-digital/mockspace.git", branch = "dev" }
+# The fold every name the registry reads goes through.
+mockspace-refnames = { git = "https://github.com/hiisi-digital/mockspace.git", branch = "dev" }
 # Private, so spelled ssh: over https git waits for a credential nobody supplies.
 muisti = { git = "ssh://git@github.com/orgrinrt/muisti", branch = "dev", default-features = false }
 toml = "1"

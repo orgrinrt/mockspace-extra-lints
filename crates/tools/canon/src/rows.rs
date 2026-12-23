@@ -103,7 +103,7 @@ pub fn joined_to<'a>(all: &[Tenet<'a>], id: &str) -> Vec<&'a str> {
 /// (a citation) is not one.
 fn linked<'a>(
     reg: &'a RegistryView,
-    rows: &'a Rows,
+    rows: &Rows,
     q: &str,
     field: &str,
     namespace: &str,
@@ -127,14 +127,14 @@ fn slug(qualified: &str) -> &str {
     qualified.rsplit("::").next().unwrap_or(qualified)
 }
 
-/// Every tenet, in id order, its lists read from the view alone: enough for ids, which hold no comma.
+/// Every tenet, in id order, its lists parted at the join, for a caller that reads its ids and
+/// relations: a word with a comma in it, in `keywords` or `rules_out`, is several here.
 pub fn tenets(reg: &RegistryView) -> Vec<Tenet<'_>> {
-    static UNREAD: Rows = Rows::none();
-    tenets_as_written(reg, &UNREAD)
+    tenets_as_written(reg, &Rows::none())
 }
 
 /// Every tenet, in id order, each entry of a list as `rows` says it was written.
-pub fn tenets_as_written<'a>(reg: &'a RegistryView, rows: &'a Rows) -> Vec<Tenet<'a>> {
+pub fn tenets_as_written<'a>(reg: &'a RegistryView, rows: &Rows) -> Vec<Tenet<'a>> {
     reg.rows_in("tenet")
         .iter()
         .map(|q| {

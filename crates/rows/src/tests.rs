@@ -65,3 +65,38 @@ fn a_finding_stands_on_the_line_its_row_opens_on() {
     assert_eq!(at("subject::a"), (None, 0), "a namespace that was not asked for");
     assert_eq!(at("tenet::b"), (None, 0), "a file that does not read");
 }
+
+#[test]
+fn an_entry_beside_an_expression_keeps_its_comma() {
+    let rows = read(&[(
+        "a.toml",
+        "[[tenet]]\nid = \"a\"\nrules_out = [\"x, y\", \"{{ term::c }}\", \"z, w\"]\ncites = [\"{{ a }}\", \"{{ b }}\"]\n",
+    )]);
+    let reg = joined("rules_out", "x, y, one, two, z, w");
+    assert_eq!(rows.list(&reg, "tenet::a", "rules_out"), ["x, y", "one, two", "z, w"]);
+    let reg = joined("cites", "one, two");
+    assert_eq!(rows.list(&reg, "tenet::a", "cites"), ["one", "two"], "no telling, so at the join");
+}
+
+#[test]
+fn a_directory_the_engine_does_not_read_is_not_read() {
+    let rows = read(&[
+        (".old/t.toml", "\n[[tenet]]\nid = \"a\"\n"),
+        ("t.toml", "[[tenet]]\nid = \"a\"\n"),
+    ]);
+    let e = rows.finding("a-lint", "tenet::a", String::new());
+    assert_eq!((e.path.as_deref(), e.line), (Some("mock/registry/t.toml"), 1));
+    assert_eq!(rows.iter().count(), 1);
+}
+
+#[test]
+fn a_namespace_is_read_under_any_spelling_the_engine_folds() {
+    let rows = read(&[("t.toml", "[[Tenet]]\nid = \"a\"\ncites = [\"b, c\"]\n")]);
+    assert_eq!(rows.list(&joined("cites", "b, c"), "tenet::a", "cites"), ["b, c"]);
+    let scratch = tempfile::tempdir().unwrap();
+    let root = scratch.path().canonicalize().unwrap();
+    std::fs::write(root.join("r.toml"), "[[design-rule]]\nid = \"a\"\n").unwrap();
+    let reading = Reading::new(&root);
+    let rows = Rows::read(&reading.view(), &root, &["design_rule"]);
+    assert_eq!(rows.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["design_rule::a"]);
+}

@@ -42,7 +42,11 @@ pub fn answer(
 ) -> Result<(String, usize), String> {
     // `show` and `citers` ask for one row and need no tenet list
     let reading = mockspace::reading::Reading::new(repo);
-    let written = Rows::read(&reading.view(), &repo.join(layout.in_mock("registry")), &["tenet"]);
+    let written = if matches!(verb, "show" | "citers") {
+        Rows::none()
+    } else {
+        Rows::read(&reading.view(), &repo.join(layout.in_mock("registry")), &["tenet"])
+    };
     let all = if matches!(verb, "show" | "citers") {
         Vec::new()
     } else {

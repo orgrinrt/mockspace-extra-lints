@@ -9,6 +9,8 @@ publish.workspace = true
 [dependencies]
 mockspace.workspace = true
 mockspace-registry.workspace = true
+# the fold a namespace is named by, which the registry reads one through
+mockspace-refnames.workspace = true
 
 [dev-dependencies]
 tempfile = "3"

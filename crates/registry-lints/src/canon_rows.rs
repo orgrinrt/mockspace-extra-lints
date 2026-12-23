@@ -10,17 +10,11 @@
 //! share these readers, after kenno's `canon_rows.rs`.
 //!
 //! A list field's entries and the line a row stands on come from `rows`, which reads the registry files.
-//! [`written_tenets`] reads the registry text itself, for a check of what a file writes before the
-//! engine has judged it: a `[[tenet]]` table opens a row,
-//! and its `id = "..."` and `subject = "..."` lines are the two it asks about. Every registry file in
-//! this repository writes a row that way.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use mockspace::{RegistryView, View};
 use rows::Rows;
-
-use crate::tree_walk::with_extension;
 
 /// The tenets as the registry files under `mock_dir` write them, for the entries of their list fields
 /// and the line a finding about one stands on.
@@ -33,7 +27,7 @@ pub fn tenet_rows(view: &View<'_>, mock_dir: &Path) -> Rows {
 /// (a citation) is not one.
 pub fn linked<'a>(
     reg: &'a RegistryView,
-    rows: &'a Rows,
+    rows: &Rows,
     q: &str,
     field: &str,
     namespace: &str,
@@ -84,63 +78,6 @@ pub fn named<'a>(text: &'a str, is_id: impl Fn(&str) -> bool) -> Vec<&'a str> {
         if !word.is_empty() && is_id(word) && !out.contains(&word) {
             out.push(word);
         }
-    }
-    out
-}
-
-/// A tenet as its registry file writes it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Written {
-    /// The file it sits in.
-    pub file:    PathBuf,
-    /// Its id.
-    pub id:      String,
-    /// The subject it names, where it names one.
-    pub subject: Option<String>,
-}
-
-/// The quoted value of a `key = "value"` line, where the line is one.
-fn quoted<'a>(line: &'a str, key: &str) -> Option<&'a str> {
-    let rest = line
-        .trim()
-        .strip_prefix(key)?
-        .trim_start()
-        .strip_prefix('=')?
-        .trim();
-    rest.strip_prefix('"')?.strip_suffix('"')
-}
-
-/// Every tenet written in any registry file under `registry`.
-pub fn written_tenets(view: &View<'_>, registry: &Path) -> Vec<Written> {
-    let mut out = Vec::new();
-    for file in with_extension(view, registry, "toml", &[]) {
-        let Some(body) = view.text(&file) else {
-            continue;
-        };
-        let mut open: Option<Written> = None;
-        for line in body.lines() {
-            let t = line.trim();
-            if t.starts_with('[') {
-                out.extend(open.take().filter(|w| !w.id.is_empty()));
-                if t == "[[tenet]]" {
-                    open = Some(Written {
-                        file:    file.clone(),
-                        id:      String::new(),
-                        subject: None,
-                    });
-                }
-                continue;
-            }
-            let Some(w) = open.as_mut() else {
-                continue;
-            };
-            if let Some(v) = quoted(t, "id") {
-                w.id = v.to_string();
-            } else if let Some(v) = quoted(t, "subject") {
-                w.subject = Some(v.to_string());
-            }
-        }
-        out.extend(open.take().filter(|w| !w.id.is_empty()));
     }
     out
 }
@@ -242,7 +179,6 @@ pub mod testkit {
 
 #[cfg(test)]
 mod tests {
-    use super::testkit::{scratch, write};
     use super::*;
 
     #[test]
@@ -253,31 +189,6 @@ mod tests {
         assert_ne!(fingerprint("a", "b"), fingerprint("x", "b"));
         // the newline separates, so moving a character across the join changes it
         assert_ne!(fingerprint("ab", ""), fingerprint("a", "b"));
-    }
-
-    #[test]
-    fn a_tenet_is_read_with_its_file_and_subject_and_other_tables_are_not() {
-        let d = scratch("rows");
-        write(
-            &d,
-            "registry/tenet/sky.toml",
-            "# sky\n\n[[tenet]]\nid = \"a\"\nwhat = \"subject = \\\"no\\\"\"\nsubject = \"sky\"\n\n[[tenet]]\nid = \"b\"\n",
-        );
-        write(&d, "registry/subject.toml", "[[subject]]\nid = \"sky\"\n");
-        let w = written_tenets(&mockspace::reading::Reading::new(&d).view(), &d.join("registry"));
-        let file = d.join("registry/tenet/sky.toml");
-        assert_eq!(w, [
-            Written {
-                file:    file.clone(),
-                id:      "a".into(),
-                subject: Some("sky".into()),
-            },
-            Written {
-                file,
-                id: "b".into(),
-                subject: None
-            },
-        ]);
     }
 
     #[test]
