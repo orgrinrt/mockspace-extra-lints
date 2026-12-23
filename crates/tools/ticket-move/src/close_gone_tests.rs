@@ -139,3 +139,19 @@ fn with_no_trunk_to_say_what_was_deleted_nothing_is_closed() {
     assert_eq!(r.output, "closed 0\n");
     assert_eq!(state(&s, &a), "backlog");
 }
+
+#[test]
+fn a_ticket_cited_in_a_script_with_no_extension_stays_open_whatever_successor_is_named() {
+    let s = scratch_with_a_deleted_crate();
+    let old = s.add("Port kaski-lost", &[]).unwrap();
+    let new = s.add("Replacement", &[]).unwrap();
+    let script = s.mock.join("tools/run");
+    std::fs::create_dir_all(script.parent().unwrap()).unwrap();
+    std::fs::write(&script, t(&format!("#!/bin/sh\n# §({old}): the port\n"))).unwrap();
+    let r = sweep(&s, &["--for", &new]);
+    assert!(r.output.starts_with("closed 0\n"), "{}", r.output);
+    assert!(r.output.contains(&format!("`{old}` is cited in a script")), "{}", r.output);
+    assert_eq!(state(&s, &old), "backlog");
+    std::fs::write(&script, "#!/bin/sh\n").unwrap();
+    assert_eq!(sweep(&s, &["--for", &new]).output, "closed 1\n", "the control");
+}

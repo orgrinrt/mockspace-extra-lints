@@ -248,9 +248,9 @@ fn a_mention_wrapped_to_the_start_of_a_line_is_not_a_marker() {
     // the sentence runs on from the line above, so the word opens the line and nothing else
     let wrapped = [
         ("//! These are marked where they are, §(an_id) below and\n//! §(an_id) in run_fused.rs.\n", Kind::Slashes),
-        ("    // the gaps are listed as\n    // §(an_id), §(another) and the rest\n", Kind::Slashes),
-        ("# the step is kept, see\n# §(an_id) in the other file\n", Kind::Hash),
-        ("# the step is kept, see\n# §(an_id) in the other file\nkey = 1\n", Kind::Toml),
+        ("    // the gaps are listed as\n    // §(an_id), §(another) with the rest\n", Kind::Slashes),
+        ("# the step is kept, See\n# §(an_id) in the other file\n", Kind::Hash),
+        ("# the step is kept by the\n# §(an_id) in the other file\nkey = 1\n", Kind::Toml),
         ("The gaps are marked in the code as\n§(an_id) and named there.\n", Kind::Prose),
     ];
     for (text, kind) in wrapped {
@@ -259,25 +259,38 @@ fn a_mention_wrapped_to_the_start_of_a_line_is_not_a_marker() {
 }
 
 #[test]
-fn a_marker_that_lost_its_colon_is_one_where_no_sentence_runs_into_it() {
-    let stands = [
-        // the comment opens with it
+fn a_marker_that_lost_its_colon_is_one_unless_the_line_above_is_left_hanging() {
+    let slashes = [
+        // the comment opens with it, or the line above is no comment or an empty one
         ("// §(an_id) fix this\n", 1),
-        // the sentence above has ended, or the line above is no comment or an empty one
-        ("// The pool is small.\n// §(an_id) fix this\n", 1),
         ("let a = 1;\n// §(an_id) fix this\n", 1),
-        ("// the pool\n//\n// §(an_id) fix this\n", 1),
-        // the line above is a marker, and markers are written one after another
+        ("// the pool of the\n//\n// §(an_id) fix this\n", 1),
+        // the line above says something of its own, with a full stop or with none
+        ("// The pool is small.\n// §(an_id) fix this\n", 1),
+        ("// set up the pool\n// §(an_id) fix this\n", 1),
+        ("// set up the pool\n// §(canon silent) fix this\n", 1),
+        ("//-------------\n// §(op) fix this\n", 1),
         ("// §(an_id) fix this\n// §(another) fix that\n", 2),
-        ("// §(an_id): fix this\n// §(another) fix that\n// §(third) and that\n", 3),
-        // a word with no id is a marker wherever it opens a line, and so is one with its colon
-        ("// set up the pool\n// § fix this\n", 1),
-        ("// set up the pool\n// §(an_id): fix this\n", 1),
+        ("// §(an_id): the roof is flat\n// for now\n// §(another) fix that\n", 2),
+        // a word with no tag is a marker wherever it opens a line, and so is one with its colon
+        ("// set up the pool of the\n// § fix this\n", 1),
+        ("// set up the pool of the\n// §(an_id): fix this\n", 1),
         // a comment of another kind above is another comment
-        ("/// the pool\n// §(an_id) fix this\n", 1),
+        ("/// the pool of the\n// §(an_id) fix this\n", 1),
     ];
-    for (text, markers) in stands {
-        assert_eq!(scan(&t(text), Kind::Slashes).len(), markers, "{text}");
+    let hash = [
+        ("#!/bin/sh\n# §(op) fix this\n", 1),
+        ("# key = 1\n# §(op) fix this\n", 1),
+    ];
+    let prose = [
+        ("- an item about the\n- §(op) fix this\n", 1),
+        ("the paragraph of the\n<!-- §(op) fix this -->\n", 1),
+        ("<div>\n§(op) fix this\n", 1),
+    ];
+    let all = slashes.iter().map(|c| (c, Kind::Slashes));
+    let all = all.chain(hash.iter().map(|c| (c, Kind::Hash)));
+    for ((text, markers), kind) in all.chain(prose.iter().map(|c| (c, Kind::Prose))) {
+        assert_eq!(scan(&t(text), kind).len(), *markers, "{text}");
     }
 }
 

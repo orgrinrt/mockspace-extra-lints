@@ -116,6 +116,8 @@ pub struct Plan {
     pub closes: Vec<Close>,
     /// Markers that already cite a ticket.
     pub cited:  usize,
+    /// Markers citing no ticket in a file `owed` does not rewrite, which none is filed for.
+    pub left:   Vec<(usize, usize)>,
 }
 
 impl Plan {
@@ -215,6 +217,9 @@ pub fn plan(inp: &Inputs<'_>) -> Plan {
     let mut places: Vec<(usize, usize)> = Vec::new();
     let mut answered_markers: BTreeMap<String, Vec<(usize, usize)>> = BTreeMap::new();
     for (f, file) in inp.files.iter().enumerate() {
+        // a marker that cannot be made to cite a ticket keeps the one it cites or is listed on open, and
+        // gets no other
+        let rewritable = crate::fixme_markers::rewritable(&file.rel);
         for (m, marker) in file.markers.iter().enumerate() {
             let named = marker
                 .tag
@@ -223,7 +228,7 @@ pub fn plan(inp: &Inputs<'_>) -> Plan {
             if let Some(id) = named {
                 out.cited += 1;
                 cited_ids.insert(id.to_string());
-                if answered(store, id).is_some() && !gated(&file.rel, inp.layout) {
+                if rewritable && answered(store, id).is_some() && !gated(&file.rel, inp.layout) {
                     answered_markers
                         .entry(id.to_string())
                         .or_default()
@@ -233,11 +238,19 @@ pub fn plan(inp: &Inputs<'_>) -> Plan {
             }
             if let Some(id) = listed_by.get(&(file.rel.clone(), group::key(&marker.reason))) {
                 cited_ids.insert(id.clone());
-                out.cites.push(Cite {
-                    file:   f,
-                    marker: m,
-                    id:     id.clone(),
-                });
+                if rewritable {
+                    out.cites.push(Cite {
+                        file:   f,
+                        marker: m,
+                        id:     id.clone(),
+                    });
+                } else {
+                    out.left.push((f, m));
+                }
+                continue;
+            }
+            if !rewritable {
+                out.left.push((f, m));
                 continue;
             }
             items.push(Item {

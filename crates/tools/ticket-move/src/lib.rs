@@ -38,7 +38,7 @@ fn recited(repo: &Path, mock_dir: &Path, from: &str, to: &str) -> Vec<(String, S
     .collect()
 }
 
-/// The live markers that cite `ticket`, each as its file and line, in the files `recited` reads.
+/// The live markers that cite `ticket`, each as its file and line, recited or not.
 fn citing(repo: &Path, mock_dir: &Path, ticket: &str) -> Vec<(String, usize)> {
     fixme_markers::sources(
         &Reading::new(repo).view(),
@@ -55,6 +55,14 @@ fn citing(repo: &Path, mock_dir: &Path, ticket: &str) -> Vec<(String, usize)> {
             .collect::<Vec<_>>()
     })
     .collect()
+}
+
+/// The markers a closed `ticket` would leave citing it: every one [`citing`] finds, and where they are
+/// `handed` to a successor, the ones in the files that are not rewritten.
+fn left_citing(repo: &Path, mock_dir: &Path, ticket: &str, handed: bool) -> Vec<(String, usize)> {
+    let mut found = citing(repo, mock_dir, ticket);
+    found.retain(|(rel, _)| !(handed && fixme_markers::rewritable(rel)));
+    found
 }
 
 /// The refusal for a move that closes a ticket and leaves markers citing it, or nothing where the move
@@ -76,11 +84,7 @@ fn closing_leaves_markers(
     if !store.states.get(&request.to).is_some_and(|s| s.closed) {
         return None;
     }
-    let mut found = citing(repo, mock_dir, &request.ticket);
-    if request.successor.is_some() {
-        // the rest are handed over
-        found.retain(|(rel, _)| !fixme_markers::rewritable(rel));
-    }
+    let found = left_citing(repo, mock_dir, &request.ticket, request.successor.is_some());
     if found.is_empty() {
         return None;
     }
@@ -150,7 +154,7 @@ impl Tool for TicketMove {
     }
 
     fn help(&self) -> &'static str {
-        "--close-gone, with no ticket, moves every open ticket all of whose names the tree lost (a crate or a path it held once and holds no more) to its kind's closing state, the one closed state of the kind that does not satisfy, with a why naming what was deleted and the commit that deleted it: one with an open child, an open ticket that needs it, a kind a question's answer closes, or a holder is left to the list `tickets check` prints. --for names the open ticket that takes over the live markers citing each ticket closed; without it a ticket a live marker cites stays open and is named. The sweep repeats until a pass closes none, writes the registry and leaves the commit to the caller. --repoint-superseded, with no ticket, writes every ticket naming a superseded tenet that has exactly one heir to name the heir in `related` and `tenets`, deduplicated, and leaves a ticket about the demotion (the row in its title, or the tag demoted-row) as it is. --kind, --related, --branch, --session, --needs, --part-of, --tags, --set, --priority and --choice (one or many, how many picks a question takes) record those fields of the ticket's row, alone or with a move, and --span and --core append a member row of the planning layer: a value replaces what the field held, --tenets, --subjects, --needs and --tags take a comma separated list, and an empty value clears the field. --add-tags and --remove-tags edit the tags the ticket holds instead, taking off and then adding the ones named and keeping the rest, and are refused beside --tags, which replaces the whole list. A --needs or a --part-of that names no ticket, the ticket itself or a cycle is refused. --for names the ticket that takes over the placeholder markers citing this one, and belongs to a move: every live marker that cites this ticket is rewritten to cite it, in the files the lint that refuses a marker citing a closed ticket reads, so a ticket the markers cite can be closed in one act; the closed rounds, the research notes, the generated documents and the vendored code are left as they are. A successor that is no ticket, is this ticket, or is closed is refused, and then nothing is written. A move to a closed state while a live marker still cites the ticket is refused too, naming up to five of the markers, unless it carries --for, or an --answer or --picks: a marker citing a ticket closed with nobody's answer is an error of that lint on every branch that merges the move, while one citing a question that was answered is the work the answer sets, which the lint reports and does not refuse. A tag is a free string that marks the ticket, such as provisional-stamp. --kind changes the kind of a standing ticket, which is how a task becomes a job: it is judged as the kind it becomes, in the state it stands in, so a job in a held state needs its brief and branch in the same call. A move is judged against the ticket as the links leave it, so a job gets its branch in the call that starts it. --holder, --release, --why, --answer and --picks belong to a move and are refused without a state. --answer gives the words a question is answered with and --picks the options chosen, separated by a vertical bar as the options are; a move to a state that satisfies a kind listing `satisfied_by` carries one of them, and a move to any other state carries neither. Nothing is written when a rule refuses. The holder carries forward from the last move unless --holder names another or --release lets it go. --why says why, --by and --at give the author and the time the move was made (the environment's channel name and now by default), which is how a move written later keeps the time it happened."
+        "--close-gone, with no ticket, moves every open ticket all of whose names the tree lost (a crate or a path it held once and holds no more) to its kind's closing state, the one closed state of the kind that does not satisfy, with a why naming what was deleted and the commit that deleted it: one with an open child, an open ticket that needs it, a kind a question's answer closes, or a holder is left to the list `tickets check` prints. --for names the open ticket that takes over the live markers citing each ticket closed; without it a ticket a live marker cites stays open and is named, and with it one cited in a script with no extension, which is not rewritten. The sweep repeats until a pass closes none, writes the registry and leaves the commit to the caller. --repoint-superseded, with no ticket, writes every ticket naming a superseded tenet that has exactly one heir to name the heir in `related` and `tenets`, deduplicated, and leaves a ticket about the demotion (the row in its title, or the tag demoted-row) as it is. --kind, --related, --branch, --session, --needs, --part-of, --tags, --set, --priority and --choice (one or many, how many picks a question takes) record those fields of the ticket's row, alone or with a move, and --span and --core append a member row of the planning layer: a value replaces what the field held, --tenets, --subjects, --needs and --tags take a comma separated list, and an empty value clears the field. --add-tags and --remove-tags edit the tags the ticket holds instead, taking off and then adding the ones named and keeping the rest, and are refused beside --tags, which replaces the whole list. A --needs or a --part-of that names no ticket, the ticket itself or a cycle is refused. --for names the ticket that takes over the placeholder markers citing this one, and belongs to a move: every live marker that cites this ticket is rewritten to cite it, in the files the lint that refuses a marker citing a closed ticket reads, so a ticket the markers cite can be closed in one act; the closed rounds, the research notes, the generated documents and the vendored code are left as they are. A script with no extension is not rewritten either, and a marker in one that cites this ticket holds the move up until it is changed by hand. A successor that is no ticket, is this ticket, or is closed is refused, and then nothing is written. A move to a closed state while a live marker still cites the ticket is refused too, naming up to five of the markers, unless it carries --for, or an --answer or --picks: a marker citing a ticket closed with nobody's answer is an error of that lint on every branch that merges the move, while one citing a question that was answered is the work the answer sets, which the lint reports and does not refuse. A tag is a free string that marks the ticket, such as provisional-stamp. --kind changes the kind of a standing ticket, which is how a task becomes a job: it is judged as the kind it becomes, in the state it stands in, so a job in a held state needs its brief and branch in the same call. A move is judged against the ticket as the links leave it, so a job gets its branch in the call that starts it. --holder, --release, --why, --answer and --picks belong to a move and are refused without a state. --answer gives the words a question is answered with and --picks the options chosen, separated by a vertical bar as the options are; a move to a state that satisfies a kind listing `satisfied_by` carries one of them, and a move to any other state carries neither. Nothing is written when a rule refuses. The holder carries forward from the last move unless --holder names another or --release lets it go. --why says why, --by and --at give the author and the time the move was made (the environment's channel name and now by default), which is how a move written later keeps the time it happened."
     }
 
     fn run(&self, ctx: &ToolContext<'_>) -> ToolReport {
@@ -233,7 +237,7 @@ fn close_gone(ctx: &ToolContext<'_>) -> ToolReport {
     let by = tickets::args::by(flag("--by"));
     let at = tickets::args::at(flag("--at"));
     let successor = flag("--for").copied();
-    let cited = |id: &str| !citing(ctx.repo_root, ctx.mock_dir, id).is_empty();
+    let cited = |id: &str| !left_citing(ctx.repo_root, ctx.mock_dir, id, successor.is_some()).is_empty();
     let git = tickets::landing::Git::of(ctx);
     let swept = tickets::close_gone::close_gone(
         &tickets::registry_dir(ctx.mock_dir),
@@ -268,18 +272,11 @@ fn close_gone(ctx: &ToolContext<'_>) -> ToolReport {
     }
     let mut out = format!("closed {}\n", done.closed.len());
     for id in &done.left {
-        out.push_str(&format!(
-            "`{id}` is cited by a live marker and stays open: --for names the ticket that takes it\n"
-        ));
-    }
-    if successor.is_some() {
-        for id in &done.closed {
-            for (rel, line) in citing(ctx.repo_root, ctx.mock_dir, id) {
-                out.push_str(&format!(
-                    "`{id}` is still cited at {rel}:{line}, a file `ticket-move` does not rewrite\n"
-                ));
-            }
-        }
+        out.push_str(&if successor.is_some() {
+            format!("`{id}` is cited in a script with no extension, which is not rewritten, and stays open\n")
+        } else {
+            format!("`{id}` is cited by a live marker and stays open: --for names the ticket that takes it\n")
+        });
     }
     ToolReport::reported(out, done.examined)
 }

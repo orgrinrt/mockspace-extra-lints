@@ -11,9 +11,9 @@
 //! A marker is the word, an optional tag in parentheses and a colon, then the reason. The word
 //! is read whole (`FIXMEs` is not one) and not inside quotation marks, so a string that names the
 //! marker is not one. A marker that has lost its colon is still one where it opens a comment, since a
-//! comment that begins with the word is a marker whatever follows it. Where such a line only carries on
-//! the sentence of the line above and names an id, it is a mention that was wrapped there. In a TOML file
-//! only a comment is read, since a value there is data. A mention that is none of these (`marked with a
+//! comment that begins with the word is a marker whatever follows it. Where such a line carries a tag and
+//! the line above it ends on a word no sentence ends on, it is a mention that was wrapped there. In a TOML
+//! file only a comment is read, since a value there is data. A mention that is none of these (`marked with a
 //! FIXME`) is prose about markers and is left alone.
 
 use crate::layout::Layout;
@@ -176,36 +176,35 @@ fn heads_in(line: &str, kind: Kind) -> Vec<(usize, usize, Option<String>, bool)>
 }
 
 /// The marker heads on line `n`, as [`heads_in`] gives them, less a mention wrapped to the line's start:
-/// a word with an id and no colon, on a line that carries on the sentence of the one above.
+/// the word with a tag and no colon, first on a line whose sentence the line above left hanging.
 fn heads_on(lines: &[(usize, &str)], n: usize, kind: Kind) -> Vec<(usize, usize, Option<String>, bool)> {
     let mut heads = heads_in(lines[n].1, kind);
-    heads.retain(|(_, _, tag, colon)| *colon || tag.is_none() || !mid_sentence(lines, n, kind));
+    heads.retain(|(at, _, tag, colon)| *colon || tag.is_none() || !hangs_over(lines, n, *at, kind));
     heads
 }
 
-/// Whether the line above `n` is of the same comment or paragraph and its sentence has not ended. One
-/// that holds a marker of its own ends with it, since markers are written one after another.
-fn mid_sentence(lines: &[(usize, &str)], n: usize, kind: Kind) -> bool {
-    let Some(above) = n.checked_sub(1) else {
+/// The words no sentence ends on, so a comment line that ends on one runs on into the next.
+const HANGING: [&str; 14] = [
+    "a", "an", "and", "as", "because", "but", "nor", "or", "see", "than", "the", "their", "which",
+    "whose",
+];
+
+/// Whether the word at `at` on line `n` carries on the comment or paragraph line above, which ends on
+/// one of [`HANGING`]. Anything less sure is left a marker: a line above with no full stop is most
+/// often a heading or a note of its own, and a marker read as prose is one nobody is told of.
+fn hangs_over(lines: &[(usize, &str)], n: usize, at: usize, kind: Kind) -> bool {
+    let Some(above) = n.checked_sub(1).map(|above| lines[above].1) else {
         return false;
     };
-    let line = lines[above].1;
+    let line = lines[n].1;
     let words = match kind {
-        Kind::Prose if ends_paragraph(line) => "",
-        Kind::Prose => line,
-        _ => {
-            match (leader(line, kind), leader(lines[n].1, kind)) {
-                (Some(theirs), Some(mine)) if theirs == mine => {
-                    line.trim_start().trim_start_matches(mine)
-                },
-                _ => "",
-            }
-        },
+        // a list item or a comment opened on this line is one of its own
+        Kind::Prose => (line[.. at].trim().is_empty() && !ends_paragraph(above)).then_some(above),
+        _ => leader(above, kind).filter(|theirs| leader(line, kind) == Some(theirs)).map(|_| above),
     };
-    let words = words.trim();
-    !words.is_empty()
-        && !words.ends_with(['.', ':', ';', '!', '?'])
-        && heads_on(lines, above, kind).is_empty()
+    words
+        .and_then(|w| w.split_whitespace().next_back())
+        .is_some_and(|last| HANGING.contains(&last.to_lowercase().as_str()))
 }
 
 /// The leader a comment line opens with, or nothing where it is not one.

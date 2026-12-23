@@ -378,3 +378,36 @@ fn a_cited_marker_in_a_script_with_no_extension_keeps_its_ticket_open() {
     let out = r.run(&[]);
     assert!(out.contains("closed 1"), "the control: {out}");
 }
+
+#[test]
+fn an_uncited_marker_a_ticket_lists_keeps_it_open_where_it_cannot_be_rewritten() {
+    // the task as a run that filed it before its marker was rewritten leaves it
+    let r = Repo::new();
+    r.write("scripts/run.sh", "#!/bin/sh\n# §: a stand-in run\n");
+    r.run(&[]);
+    for (rel, text) in r.snapshot() {
+        if rel.starts_with("mock/registry/") && text.contains("scripts/run.sh:2") {
+            r.write(&rel, &text.replace("scripts/run.sh:2", "scripts/run:2"));
+        }
+    }
+    r.remove("scripts/run.sh");
+    r.write("scripts/run", "#!/bin/sh\n# §: a stand-in run\n");
+    let out = r.run(&[]);
+    assert!(out.contains("scripts/run:2 is left alone") && !out.contains("closed"), "{out}");
+    r.write("scripts/run", "#!/bin/sh\n");
+    let out = r.run(&[]);
+    assert!(out.contains("closed 1"), "the control: {out}");
+}
+
+#[test]
+fn a_marker_in_a_script_citing_an_answered_question_gets_no_task_it_cannot_cite() {
+    let r = Repo::new();
+    question_closed(&r, "which_roof", "done", "Any roof is fine.", &["flat: a flat roof"]);
+    r.write("scripts/run", "#!/bin/sh\n# §(which_roof): the roof waits\n");
+    let before = r.store().tickets.len();
+    r.run(&[]);
+    assert_eq!(r.store().tickets.len(), before);
+    r.write("scripts/run.sh", "#!/bin/sh\n# §(which_roof): the roof waits\n");
+    r.run(&[]);
+    assert_eq!(r.store().tickets.len(), before + 1, "the control");
+}
