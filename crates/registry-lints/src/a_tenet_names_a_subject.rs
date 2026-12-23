@@ -151,6 +151,17 @@ mod tests {
     }
 
     #[test]
+    fn a_quote_line_that_opens_with_a_bracket_ends_no_row() {
+        let d = scratch("names-bracket");
+        write(
+            &d,
+            "registry/x.toml",
+            "[[tenet]]\nid = \"a\"\nwhat = \"\"\"\n[[the shape]] of a row\n[a table]\n[[tenet]]\n\"\"\"\nsubject = \"sky\"\n",
+        );
+        assert_eq!(findings(&d), Vec::<String>::new());
+    }
+
+    #[test]
     fn a_quote_over_lines_that_writes_like_a_field_is_no_field() {
         let d = scratch("names-quote");
         write(
