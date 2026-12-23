@@ -151,3 +151,23 @@ fn a_procedural_macro_with_a_program_beside_it_is_no_macro_alone() {
     let fellow = ("crates/a/Cargo.toml", MACRO);
     assert_eq!(held("", &[ROOT, fellow, ("crates/a/src/main.rs", "fn main() {}\n")]), 1);
 }
+
+#[test]
+fn a_crate_a_patch_puts_in_is_asked() {
+    let root = |patch: &str| format!("[workspace]\nmembers = [\"crates/*\"]\n{patch}");
+    let a = ("crates/a/Cargo.toml", "[dependencies]\nfoo = \"1\"\n[build-dependencies]\narvo-build = \"1\"\n");
+    let foo = ("vendor/foo/Cargo.toml", NORMAL);
+    let patched = root("[patch.crates-io]\nfoo = { path = \"vendor/foo\" }\n");
+    assert_eq!(held("", &[("Cargo.toml", &patched), a, foo]), 1);
+    assert_eq!(held("", &[("Cargo.toml", &root("")), a, foo]), 0, "the control");
+}
+
+#[test]
+fn a_path_into_another_workspace_leaves_the_crate_held() {
+    let a = ("crates/a/Cargo.toml", "[dependencies]\nfoo = { path = \"../../libs/foo\" }\n[build-dependencies]\narvo-build = \"1\"\n");
+    let foo = ("libs/foo/Cargo.toml", "[dependencies]\nbar.workspace = true\n");
+    let libs = ("libs/Cargo.toml", "[workspace]\nmembers = [\"foo\"]\n");
+    let root = ("Cargo.toml", "[workspace]\nmembers = [\"crates/*\"]\nexclude = [\"libs\"]\n");
+    assert_eq!(held("", &[root, a, foo, libs]), 1);
+    assert_eq!(held("", &[root, a, foo]), 0, "the control, in this workspace");
+}

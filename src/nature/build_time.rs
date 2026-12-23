@@ -15,7 +15,7 @@ use crate::util::glob_matches;
 /// A crate none of them takes, one that is linked into something of its own, one in no workspace, and
 /// one whose workspace cannot be read whole say nothing of the kind, so none of them is taken for one.
 /// An edge under `[dev-dependencies]` counts neither way, since a test is not shipped. What another
-/// repository builds from the crate is not seen from here.
+/// workspace builds from the crate is not seen from here unless a path leads there.
 #[must_use]
 pub fn runs_only_at_build(ctx: &LintContext) -> bool {
     let Some(own) = manifest(ctx) else {
@@ -67,11 +67,11 @@ fn is_proc_macro(manifest: &toml::Table) -> bool {
         .unwrap_or(false)
 }
 
-/// The crates of the workspace, each by its directory: the root, each member it lists, each crate
-/// beside this one, and each a `path` edge of one of them leads to, which cargo makes a member too.
-/// Nothing where there is no workspace or one of them cannot be read.
+/// The crates asked, each by its directory: the workspace's root, each member it lists, each crate
+/// beside this one, and each a `path` edge or a `[patch]` of one of them leads to. Nothing where there
+/// is no workspace, or where one of them cannot be read or is of another.
 fn fellows<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<BTreeMap<PathBuf, &'a toml::Table>> {
-    let (root, workspace) = workspace_root(ctx, own)?;
+    let (root, workspace) = workspace_root(ctx, ctx.crate_dir(), own)?;
     let table = workspace.get("workspace")?;
     let mut asked = vec![root.clone()];
     let members = table.get("members").and_then(toml::Value::as_array);
@@ -85,6 +85,10 @@ fn fellows<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<BTreeMap<Path
     }
     asked.extend(matching(ctx, ctx.crate_dir().parent()?, "*")?);
     asked.extend(paths_of(table.get("dependencies"), &root));
+    let patches = workspace.get("patch").and_then(toml::Value::as_table);
+    for patch in patches.into_iter().flat_map(toml::Table::values) {
+        asked.extend(paths_of(Some(patch), &root));
+    }
 
     let mut fellows = BTreeMap::new();
     while let Some(dir) = asked.pop() {
@@ -93,6 +97,10 @@ fn fellows<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<BTreeMap<Path
             continue;
         }
         let manifest = read_toml(ctx, &dir.join("Cargo.toml"))?;
+        // a crate of another workspace inherits its edges from there, which are not read here
+        if folded(&workspace_root(ctx, &dir, manifest)?.0) != folded(&root) {
+            return None;
+        }
         let per_target = manifest.get("target").and_then(toml::Value::as_table);
         let tables = per_target
             .into_iter()
@@ -134,7 +142,8 @@ fn folded(path: &Path) -> PathBuf {
 }
 
 /// The crates under `root` a member pattern names, each part of it matched against one name. Nothing
-/// where the pattern is written in a way this does not match, a character class or a step upwards.
+/// where the pattern is written in a way this does not match, a character class, a `**` or a step
+/// upwards.
 fn matching(ctx: &LintContext, root: &Path, pattern: &str) -> Option<Vec<PathBuf>> {
     if pattern.contains('[') || pattern.split('/').any(|part| part == ".." || part == "**") {
         return None;

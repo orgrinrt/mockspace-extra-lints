@@ -116,27 +116,30 @@ fn manifest<'a>(ctx: &LintContext<'a>) -> Option<&'a toml::Table> {
 
 /// The `[workspace.dependencies]` table a `workspace = true` entry of the crate inherits from.
 fn workspace_dependencies<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<&'a toml::Table> {
-    workspace_root(ctx, own)?
+    workspace_root(ctx, ctx.crate_dir(), own)?
         .1
         .get("workspace")
         .and_then(|w| w.get("dependencies"))
         .and_then(toml::Value::as_table)
 }
 
-/// The directory of the workspace the crate is in and its manifest, found as cargo finds it: the
+/// The directory of the workspace the crate in `dir` is in, and its manifest, found as cargo finds it: the
 /// directory `package.workspace` names, else the nearest one at or above the crate whose manifest
 /// declares `[workspace]`. Nothing where there is none.
-fn workspace_root<'a>(ctx: &LintContext<'a>, own: &toml::Table) -> Option<(PathBuf, &'a toml::Table)> {
+fn workspace_root<'a>(
+    ctx: &LintContext<'a>,
+    dir: &Path,
+    own: &toml::Table,
+) -> Option<(PathBuf, &'a toml::Table)> {
     let named = own
         .get("package")
         .and_then(|p| p.get("workspace"))
         .and_then(toml::Value::as_str);
     let at = |dir: PathBuf| read_toml(ctx, &dir.join("Cargo.toml")).map(|m| (dir, m));
     match named {
-        Some(dir) => at(ctx.crate_dir().join(dir)),
+        Some(named) => at(dir.join(named)),
         None => {
-            ctx.crate_dir()
-                .ancestors()
+            dir.ancestors()
                 .filter_map(|dir| at(dir.to_path_buf()))
                 .find(|(_, m)| m.contains_key("workspace"))
         },
