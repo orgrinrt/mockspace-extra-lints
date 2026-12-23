@@ -431,3 +431,22 @@ fn every_finding_blocks() {
         assert!(f.iter().all(|e| e.severity == Severity::HARD_ERROR), "{kind}: {f:?}");
     }
 }
+
+#[test]
+fn a_finding_stands_on_the_line_its_row_opens_on() {
+    let dir = TempDir::new().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mock = root.join("mock");
+    std::fs::create_dir_all(mock.join("registry/ruling")).unwrap();
+    std::fs::write(
+        mock.join("registry/ruling/sky.toml"),
+        "# rulings\n[[ruling]]\nid = \"b\"\n\n[[ruling]]\nid = \"a\"\nstamp = \"s\"\n",
+    )
+    .unwrap();
+    let reg = registry(&[("ruling::a", &[("stamp", "s")]), ("ruling::b", &[])]);
+    let lint = AProvisionalStampIsNotARatification::default();
+    let found = run_repo_lint_in(&lint, &root, &BTreeSet::new(), &reg, &[]);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].line, 5);
+    assert!(found[0].path.as_deref().is_some_and(|p| p == "mock/registry/ruling/sky.toml"), "{found:?}");
+}

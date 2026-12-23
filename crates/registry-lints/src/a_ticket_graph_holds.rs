@@ -67,7 +67,10 @@ impl RepoLint for ATicketGraphHolds {
                                     NAME,
                                     f.message,
                                 );
-                                e.path = Some(p.file().to_string());
+                                // the files are read by their whole path, and a finding names one from the root
+                                let file = Path::new(p.file());
+                                let file = file.strip_prefix(ctx.repo_root).unwrap_or(file);
+                                e.path = Some(file.to_string_lossy().replace('\\', "/"));
                                 e
                             },
                             None => say(f.to_string()),

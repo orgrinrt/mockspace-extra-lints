@@ -9,45 +9,36 @@
 //! `repo_lint()` or `message_lint()` and includes every file as a module either way, so the canon lints
 //! share these readers, after kenno's `canon_rows.rs`.
 //!
-//! The view does not say which file a row came from, and a lint cannot add a TOML reader to the pack,
-//! so where a lint needs the file it reads the registry text itself: a `[[tenet]]` table opens a row,
+//! A list field's entries and the line a row stands on come from `rows`, which reads the registry files.
+//! [`written_tenets`] reads the registry text itself, for a check of what a file writes before the
+//! engine has judged it: a `[[tenet]]` table opens a row,
 //! and its `id = "..."` and `subject = "..."` lines are the two it asks about. Every registry file in
 //! this repository writes a row that way.
 
 use std::path::{Path, PathBuf};
 
-use mockspace::{LintError, RegistryView, View};
+use mockspace::{RegistryView, View};
+use rows::Rows;
 
 use crate::tree_walk::with_extension;
 
-/// The separator the engine joins a list field with.
-pub const JOIN: &str = ", ";
-
-/// One finding against the registry, at the severity the lint declares.
-///
-/// The location is the registry rather than a line: a line number into a registry file names a
-/// different row as soon as one is added above it, so the row's address goes in the message.
-pub fn finding(lint: &'static str, message: String) -> LintError {
-    LintError::error("registry".to_string(), 0, lint, message)
-}
-
-/// The entries of a list field, or nothing where it is absent or blank.
-pub fn list<'a>(reg: &'a RegistryView, q: &str, field: &str) -> Vec<&'a str> {
-    reg.field(q, field)
-        .map(|v| {
-            v.split(JOIN)
-                .map(str::trim)
-                .filter(|e| !e.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
+/// The tenets as the registry files under `mock_dir` write them, for the entries of their list fields
+/// and the line a finding about one stands on.
+pub fn tenet_rows(view: &View<'_>, mock_dir: &Path) -> Rows {
+    Rows::read(view, &mock_dir.join("registry"), &["tenet"])
 }
 
 /// The slugs a relation field holds that point into one namespace: an item written
 /// `<namespace>::<slug>` is a link to that row, and an item of another namespace or of more segments
 /// (a citation) is not one.
-pub fn linked<'a>(reg: &'a RegistryView, q: &str, field: &str, namespace: &str) -> Vec<&'a str> {
-    list(reg, q, field)
+pub fn linked<'a>(
+    reg: &'a RegistryView,
+    rows: &'a Rows,
+    q: &str,
+    field: &str,
+    namespace: &str,
+) -> Vec<&'a str> {
+    rows.list(reg, q, field)
         .into_iter()
         .filter_map(|item| {
             let (ns, row) = item.split_once("::")?;

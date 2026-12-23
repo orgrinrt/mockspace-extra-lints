@@ -108,7 +108,7 @@ fn a_need_of_a_withheld_ticket_is_put_at_its_row_and_says_why() {
     let found = check(&d);
     let egg = found
         .iter()
-        .find(|e| e.path.as_deref().is_some_and(|p| p.ends_with("egg.toml")))
+        .find(|e| e.path.as_deref().is_some_and(|p| p == "linux/registry/ticket/items/egg.toml"))
         .unwrap_or_else(|| panic!("{found:?}"));
     assert_eq!(egg.line, 1, "{egg:?}");
     assert!(

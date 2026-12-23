@@ -13,7 +13,7 @@ use std::path::Path;
 
 use mockspace::{Lint, LintError, RepoContext, RepoLint, Severity, View};
 
-use crate::canon_rows::{finding, written_tenets};
+use crate::canon_rows::{tenet_rows, written_tenets};
 
 pub fn repo_lint() -> Box<dyn RepoLint> {
     Box::new(ATenetNamesASubject)
@@ -42,8 +42,10 @@ impl RepoLint for ATenetNamesASubject {
 fn check(view: &View<'_>, mock_dir: &Path, reg: &mockspace::RegistryView) -> Vec<LintError> {
     let registry = mock_dir.join("registry");
     let is_subject = |s: &str| reg.row(&format!("subject::{s}")).is_some();
+    let rows = tenet_rows(view, mock_dir);
     let mut out = Vec::new();
     for w in written_tenets(view, &registry) {
+        let q = format!("tenet::{}", w.id);
         // where to look for it, and nothing more
         let shown = w
             .file
@@ -52,16 +54,18 @@ fn check(view: &View<'_>, mock_dir: &Path, reg: &mockspace::RegistryView) -> Vec
             .display()
             .to_string();
         let Some(subject) = w.subject.as_deref() else {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
-                format!("`tenet::{}` (in `{shown}`) names no subject; give it `subject = \"<subject>\"`", w.id),
+                &q,
+                format!("`{q}` (in `{shown}`) names no subject; give it `subject = \"<subject>\"`"),
             ));
             continue;
         };
         if !is_subject(subject) {
-            out.push(finding(
+            out.push(rows.finding(
                 NAME,
-                format!("`tenet::{}` (in `{shown}`) names `{subject}`, which is not a subject; name a `subject` row, or add the subject", w.id),
+                &q,
+                format!("`{q}` (in `{shown}`) names `{subject}`, which is not a subject; name a `subject` row, or add the subject"),
             ));
         }
     }

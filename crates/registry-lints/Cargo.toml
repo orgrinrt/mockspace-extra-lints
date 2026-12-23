@@ -14,3 +14,5 @@ ticket-model.workspace = true
 planning.workspace = true
 # the two fields a provisional stamp is written in, named once for this crate and the stamp lint
 stamp.workspace = true
+# where a row stands and what its list fields hold, read off the registry's own files
+rows.workspace = true

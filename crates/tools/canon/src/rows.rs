@@ -5,16 +5,14 @@
 
 //! Reading tenets and subjects out of the flattened registry a tool is handed.
 //!
-//! The view joins a list field's entries with `", "`, which costs nothing here: every list read is of
-//! ids or keywords, and neither carries the separator.
+//! The view joins a list field's entries with `", "`, and what a tenet rules out is written in words, a
+//! comma among them, so a verb that reads those hands over the rows as their files write them.
 
 use std::collections::BTreeMap;
 
 use mockspace::RegistryView;
 use registry_lints::standing::Standing;
-
-/// The separator the engine joins a list field with.
-const JOIN: &str = ", ";
+use rows::Rows;
 
 /// One tenet, as the verbs read it.
 pub struct Tenet<'a> {
@@ -100,23 +98,17 @@ pub fn joined_to<'a>(all: &[Tenet<'a>], id: &str) -> Vec<&'a str> {
     out
 }
 
-/// The entries of a list field, or nothing where it is absent or blank.
-fn list<'a>(reg: &'a RegistryView, q: &str, field: &str) -> Vec<&'a str> {
-    reg.field(q, field)
-        .map(|v| {
-            v.split(JOIN)
-                .map(str::trim)
-                .filter(|e| !e.is_empty())
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// The slugs a relation field holds that point into one namespace: an item written
 /// `<namespace>::<slug>` is a link to that row, and an item of another namespace or of more segments
 /// (a citation) is not one.
-fn linked<'a>(reg: &'a RegistryView, q: &str, field: &str, namespace: &str) -> Vec<&'a str> {
-    list(reg, q, field)
+fn linked<'a>(
+    reg: &'a RegistryView,
+    rows: &'a Rows,
+    q: &str,
+    field: &str,
+    namespace: &str,
+) -> Vec<&'a str> {
+    rows.list(reg, q, field)
         .into_iter()
         .filter_map(|item| {
             let (ns, row) = item.split_once("::")?;
@@ -135,8 +127,14 @@ fn slug(qualified: &str) -> &str {
     qualified.rsplit("::").next().unwrap_or(qualified)
 }
 
-/// Every tenet, in id order.
+/// Every tenet, in id order, its lists read from the view alone: enough for ids, which hold no comma.
 pub fn tenets(reg: &RegistryView) -> Vec<Tenet<'_>> {
+    static UNREAD: Rows = Rows::none();
+    tenets_as_written(reg, &UNREAD)
+}
+
+/// Every tenet, in id order, each entry of a list as `rows` says it was written.
+pub fn tenets_as_written<'a>(reg: &'a RegistryView, rows: &'a Rows) -> Vec<Tenet<'a>> {
     reg.rows_in("tenet")
         .iter()
         .map(|q| {
@@ -149,11 +147,11 @@ pub fn tenets(reg: &RegistryView) -> Vec<Tenet<'_>> {
                     .field(q, "subject")
                     .map(str::trim)
                     .filter(|s| !s.is_empty()),
-                superseded_by: list(reg, q, "superseded_by"),
-                cites:         list(reg, q, "cites"),
-                links:         linked(reg, q, "related", "tenet"),
-                keywords:      list(reg, q, "keywords"),
-                rules_out:     list(reg, q, "rules_out"),
+                superseded_by: rows.list(reg, q, "superseded_by"),
+                cites:         rows.list(reg, q, "cites"),
+                links:         linked(reg, rows, q, "related", "tenet"),
+                keywords:      rows.list(reg, q, "keywords"),
+                rules_out:     rows.list(reg, q, "rules_out"),
                 what:          text(reg, q, "what"),
                 because:       text(reg, q, "because"),
             }

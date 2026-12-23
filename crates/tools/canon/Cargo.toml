@@ -13,6 +13,8 @@ mockspace.workspace = true
 registry-lints.workspace = true
 # the stamp's fields and the question ticket it names
 stamp.workspace = true
+# where a row stands and what its list fields hold, read off the registry's own files
+rows.workspace = true
 toml.workspace = true
 corpus.workspace = true
 

@@ -37,8 +37,8 @@ use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use mockspace::{Item, Lint, LintError, RegistryView, RepoContext, RepoLint, Severity, View};
+use rows::Rows;
 
-use crate::canon_rows::list;
 use crate::canon_tree::files;
 use crate::gate_config::table;
 use crate::layout::{CONTENT_DIRS, ContentDirs, Layout};
@@ -127,12 +127,12 @@ fn unreadable(why: &str) -> LintError {
 }
 
 /// The binding tenets that rule out a word, as the scan reads them.
-pub fn retiring(reg: &RegistryView) -> Vec<Retiring> {
+pub fn retiring(reg: &RegistryView, rows: &Rows) -> Vec<Retiring> {
     reg.rows_in("tenet")
         .iter()
         .filter(|q| binding(reg, q))
         .filter_map(|q| {
-            let terms = list(reg, q, "rules_out");
+            let terms = rows.list(reg, q, "rules_out");
             (!terms.is_empty()).then(|| {
                 Retiring {
                     id:    q.rsplit("::").next().unwrap_or(q).to_owned(),
@@ -228,7 +228,8 @@ fn check(
     change: &Change,
     layout: &Layout,
 ) -> Vec<LintError> {
-    let rules = retiring(reg);
+    let rows = Rows::read(view, &repo.join(layout.in_mock("registry")), &["tenet"]);
+    let rules = retiring(reg, &rows);
     if rules.is_empty() {
         return Vec::new();
     }

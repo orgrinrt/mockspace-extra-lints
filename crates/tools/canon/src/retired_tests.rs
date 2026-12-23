@@ -508,3 +508,19 @@ fn contradicts_reads_no_word_a_demoted_or_held_tenet_rules_out_and_reads_a_stamp
         );
     }
 }
+
+#[test]
+fn a_word_with_a_comma_in_it_is_one_word_as_its_file_writes_it() {
+    let d = scratch();
+    let ruled = "per (phase, morsel), not per frame";
+    write(
+        &d,
+        "mock/registry/tenet/fold.toml",
+        &format!("[[tenet]]\nid = \"there_is_no_fold\"\nrules_out = [\"{ruled}\", \"quillfern\"]\n"),
+    );
+    write(&d, "mock/crates/kaski-a/DESIGN.md.tmpl", "a morsel of bread\n\na quillfern\n");
+    let reg = view(&[("tenet::there_is_no_fold", &[("rules_out", &format!("{ruled}, quillfern"))])]);
+    let text = run(&reg, &d, &["contradicts"]).output;
+    assert!(text.contains("1 line") && text.contains("DESIGN.md.tmpl:3"), "{text}");
+    assert!(!text.contains("DESIGN.md.tmpl:1"), "{text}");
+}
