@@ -58,7 +58,7 @@ fn a_run_without_a_base_whose_bare_names_went_missing_is_refused_with_the_flag_n
 
 #[test]
 fn the_word_after_a_flag_is_no_argument_to_the_engine() {
-    use mockspace::tool::{Tool, positional_args};
+    use mockspace::tool::positional_args;
     for flag in crate::VALUE_FLAGS {
         let args = ["quoted", flag, "word", "../clone"];
         assert_eq!(positional_args(&crate::QuoteCheck, &args), ["quoted", "../clone"], "{flag}");

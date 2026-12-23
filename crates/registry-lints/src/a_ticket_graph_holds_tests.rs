@@ -9,7 +9,11 @@ use mockspace::{LintError, RegistryView, RepoInput};
 
 use crate::canon_rows::testkit::scratch;
 
-const SHIPPED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../registry/ticket");
+/// The pack's own ticket rows, found as the tests run, since a binary two checkouts share holds the
+/// first one's path.
+fn shipped() -> PathBuf {
+    Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../registry/ticket")
+}
 
 fn ticket(id: &str, needs: &[&str]) -> String {
     let needs: Vec<String> = needs.iter().map(|n| format!("\"{n}\"")).collect();
@@ -25,7 +29,7 @@ fn repo(tickets: &[(&str, &[&str])]) -> PathBuf {
     let dir = d.join("linux/registry/ticket");
     std::fs::create_dir_all(dir.join("items")).unwrap();
     for f in ["states.toml", "kinds.toml"] {
-        std::fs::copy(Path::new(SHIPPED).join(f), dir.join(f)).unwrap();
+        std::fs::copy(shipped().join(f), dir.join(f)).unwrap();
     }
     for (id, needs) in tickets {
         std::fs::write(

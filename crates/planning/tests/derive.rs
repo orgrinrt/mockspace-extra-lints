@@ -27,7 +27,9 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn shipped_texts() -> Vec<(String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../registry");
+    let root =
+        // read as the test runs, since a binary two checkouts share holds the first one's path
+        Path::new(&std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../registry");
     let mut files = Vec::new();
     walk(&root, &mut files);
     files.sort();
