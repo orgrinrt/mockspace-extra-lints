@@ -12,7 +12,7 @@
 //! is read whole (`FIXMEs` is not one) and not inside quotation marks, so a string that names the
 //! marker is not one. A marker that has lost its colon is still one where it opens a comment, since a
 //! comment that begins with the word is a marker whatever follows it. Where such a line carries a tag and
-//! the line above it ends on a word no sentence ends on, it is a mention that was wrapped there. In a TOML
+//! the line above it ends on a word such as `and` or `the`, it is a mention that was wrapped there. In a TOML
 //! file only a comment is read, since a value there is data. A mention that is none of these (`marked with a
 //! FIXME`) is prose about markers and is left alone.
 
@@ -183,11 +183,9 @@ fn heads_on(lines: &[(usize, &str)], n: usize, kind: Kind) -> Vec<(usize, usize,
     heads
 }
 
-/// The words no sentence ends on, so a comment line that ends on one runs on into the next.
-const HANGING: [&str; 13] = [
-    "an", "and", "as", "because", "but", "nor", "or", "see", "than", "the", "their", "which",
-    "whose",
-];
+/// Words a line stops at only in the middle of a sentence, so a comment line that ends on one runs on
+/// into the next. `which`, `see` and `as` are not among them, since a sentence can close on each.
+const HANGING: [&str; 8] = ["an", "and", "nor", "or", "than", "the", "their", "whose"];
 
 /// Whether the word at `at` on line `n` carries on the comment or paragraph line above, which ends on
 /// one of [`HANGING`], three words in or more. Anything less sure is left a marker: a label such as

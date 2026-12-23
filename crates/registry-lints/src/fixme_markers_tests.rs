@@ -248,10 +248,10 @@ fn a_mention_wrapped_to_the_start_of_a_line_is_not_a_marker() {
     // the sentence runs on from the line above, so the word opens the line and nothing else
     let wrapped = [
         ("//! These are marked where they are, §(an_id) below and\n//! §(an_id) in run_fused.rs.\n", Kind::Slashes),
-        ("    // the gaps are listed as\n    // §(an_id), §(another) with the rest\n", Kind::Slashes),
-        ("# the step is kept, see\n# §(an_id) in the other file\n", Kind::Hash),
+        ("    // the gaps are listed under the\n    // §(an_id), §(another) with the rest\n", Kind::Slashes),
+        ("# the step is kept with an\n# §(an_id) in the other file\n", Kind::Hash),
         ("# the step is kept by the\n# §(an_id) in the other file\nkey = 1\n", Kind::Toml),
-        ("The gaps are marked in the code as\n§(an_id) and named there.\n", Kind::Prose),
+        ("The gaps are marked in the code and\n§(an_id) and named there.\n", Kind::Prose),
     ];
     for (text, kind) in wrapped {
         assert!(scan(&t(text), kind).is_empty(), "{text}");
@@ -270,6 +270,9 @@ fn a_marker_that_lost_its_colon_is_one_unless_the_line_above_is_left_hanging() {
         ("// set up the pool\n// §(an_id) fix this\n", 1),
         ("// set up the pool\n// §(canon silent) fix this\n", 1),
         ("//-------------\n// §(op) fix this\n", 1),
+        ("// two roofs fit and nothing says which\n// §(op) fix this\n", 1),
+        ("// drawn only where the player can see\n// §(op) fix this\n", 1),
+        ("// the type the row is read as\n// §(op) fix this\n", 1),
         ("// Plan A\n// §(op) fix this\n", 1),
         ("// the option of plan a\n// §(op) fix this\n", 1),
         ("// the pool under logical AND\n// §(op) fix this\n", 1),

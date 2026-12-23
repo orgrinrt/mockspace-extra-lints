@@ -8,7 +8,7 @@
 //! Silent on success. What it refuses, and why, is the `tickets` crate's rules; this reads the command
 //! line, hands the request over, and with `--for` rewrites the placeholder markers that cite the
 //! ticket to cite its successor. What a marker is, and which files are read for one, is
-//! `mock/lints/fixme_markers.rs`, which the lint that refuses a marker citing a closed ticket and
+//! `fixme_markers`, which the lint that refuses a marker citing a closed ticket and
 //! `owed` read by too, so the three cannot disagree.
 
 use std::path::Path;
