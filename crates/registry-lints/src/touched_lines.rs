@@ -246,6 +246,18 @@ mod tests {
     }
 
     #[test]
+    fn a_diff_holding_bytes_that_are_not_utf_8_still_gives_the_lines_of_every_file() {
+        let d = on_work("mock/a.rs", "one\ntwo\n");
+        // no NUL byte, so git takes it for text and prints its bytes in the diff
+        std::fs::write(d.join("mock/hero.png"), b"\x89PNG\r\n\xff\xfe\n").expect("the picture");
+        run(&d, &["add", "mock/hero.png"]);
+        write(&d, "mock/a.rs", "one\nTWO\n");
+        let c = change(&d).expect("a change");
+        assert!(c.touched.holds("mock/a.rs", 2) && !c.touched.holds("mock/a.rs", 1), "{c:?}");
+        assert!(c.touched.holds("mock/hero.png", 2), "{c:?}");
+    }
+
+    #[test]
     fn a_deleted_file_touches_nothing() {
         let diff = "--- a/gone.rs\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-a\n-b\n-c\n";
         let t = Touched::from_diff(diff);

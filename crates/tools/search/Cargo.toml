@@ -13,3 +13,5 @@ mockspace.workspace = true
 corpus.workspace = true
 # the index the query tools ask, which is muisti's: private, so spelled over ssh
 muisti.workspace = true
+# the engine's own reading of a citation and of the roots one starts from
+mockspace-registry.workspace = true

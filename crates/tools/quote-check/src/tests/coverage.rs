@@ -49,3 +49,27 @@ fn uncited_text_files_are_listed_under_the_prefix_and_others_are_not() {
     let within = measure(&mut source(), &cited, "notes");
     assert_eq!(within.uncited, [("notes/B.md".to_owned(), 1)]);
 }
+
+#[test]
+fn a_line_that_only_cites_a_row_carries_no_words() {
+    let mut src = Memory::default().with(
+        "dev",
+        "seed/A.md",
+        "one\n<!-- tenet::a_rule -->\ntwo <!-- tenet::b_rule -->\n",
+    );
+    let whole = [
+        ("dev".to_owned(), "seed/A.md".to_owned(), lines(1, 1)),
+        ("dev".to_owned(), "seed/A.md".to_owned(), lines(3, 3)),
+    ];
+    assert_eq!(
+        measure(&mut src, &whole, "").whole,
+        1,
+        "both lines that carry words are held"
+    );
+    // THE CONTROL: the line with words beside its comment is still one to hold.
+    assert_eq!(measure(&mut src, &whole[.. 1], "").partial, [(
+        "seed/A.md".to_owned(),
+        1,
+        2
+    )]);
+}

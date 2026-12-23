@@ -214,6 +214,9 @@ mod stats_tests;
 mod retired_tests;
 
 #[cfg(test)]
+mod retired_verbs_tests;
+
+#[cfg(test)]
 mod dropped_tests;
 
 #[cfg(test)]

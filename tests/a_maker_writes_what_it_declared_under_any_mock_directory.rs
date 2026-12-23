@@ -3,10 +3,10 @@
 //! that rewrite markers declare every file of the kinds a marker is read in, wherever it is. The others
 //! declare fixed patterns under `mock/`, and the engine has no way yet to say "under the mock
 //! directory" in a declaration, so in a consumer whose mock directory has another name the engine
-//! refuses what such a maker rightly wrote. Those cases
-//! are catalogued here, ignored until the engine carries the placeholder; the control beside them is
-//! the same audit holding in a consumer that keeps `mock/`, so the harness is shown to pass where the
-//! declaration is right.
+//! refuses such a maker: `research-unbundle`, whose directory is an argument, before it runs, and one with
+//! a fixed path once it has written. The first is catalogued here, ignored until the engine carries the
+//! placeholder; the control beside it is the same audit holding in a consumer that keeps `mock/`, so the
+//! harness is shown to pass where the declaration is right.
 
 use std::fs;
 use std::path::Path;
