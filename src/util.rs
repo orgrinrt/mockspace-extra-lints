@@ -237,7 +237,8 @@ fn after_word<'a>(text: &'a str, word: &str) -> Option<&'a str> {
         .filter(|rest| !rest.starts_with(is_ident_char))
 }
 
-fn is_ident_char(c: char) -> bool {
+/// Whether a Rust identifier can hold the character.
+pub fn is_ident_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_'
 }
 

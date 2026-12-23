@@ -301,3 +301,30 @@ pub const fn split(key: &str) -> (&str, &str) {}
     assert_eq!(lines(notko_only), BTreeSet::new());
     assert_eq!(lines(with_str), BTreeSet::from([3, 7]));
 }
+
+/// A `str` behind no `&'static` is the banned string in every position, one that only names it as a
+/// bound's argument among them, and a variable or the module of that name is neither.
+#[test]
+fn a_str_with_no_reference_before_it_is_reported_in_every_position() {
+    let source = "fn a(x: Cow<'a, str>) {}
+fn b(x: Box<str>) -> Rc<str> {}
+fn c(x: *const str, y: *mut str) {}
+fn d(x: impl AsRef<str>) {}
+fn e<T>(x: T) where T: Borrow<str> {}
+type F = str;
+impl Named for str {}
+fn g() { let y = held!(Box<str>); }
+fn h(x: &'static str, y: &'static mut str) {}
+fn i(x: Cow<'static, &'static str>) {}
+fn j(str: Width) -> Width { str }
+use core::str;
+fn k() { let y = str::from_utf8(x); let z = core::str::len; }
+fn l(x: strand, y: my_str) {} // a Box<str>
+fn m(x: &'static
+    str) {}
+fn n(x: &'a
+    mut str) {}
+";
+    let run: Run = |f| NoBareString.check(&f.ctx());
+    assert_eq!(reported(run, source), BTreeSet::from([1, 2, 3, 4, 5, 6, 7, 8, 17]));
+}

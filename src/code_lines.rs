@@ -25,41 +25,59 @@ pub(crate) fn findings(
     category: Category,
     refused: impl Fn(&str) -> Option<String>,
 ) -> Vec<LintError> {
-    findings_with_rest(ctx, lint, category, |line, _| refused(line))
+    findings_in_place(ctx, lint, category, |line| refused(line.code))
 }
 
-/// [`findings`] for a lint whose refused form may run past its line: `refused` is handed the line,
-/// and the code from that line's start to the end of the file.
-pub(crate) fn findings_with_rest(
+/// [`findings`] for a lint whose refused form a line alone does not tell.
+pub(crate) fn findings_in_place(
     ctx: &LintContext,
     lint: &'static str,
     category: Category,
-    refused: impl Fn(&str, &str) -> Option<String>,
+    refused: impl Fn(Line<'_>) -> Option<String>,
 ) -> Vec<LintError> {
     if !crate::nature::is_held_to(ctx, category) || ctx.should_skip_proc_macro_source_lint() {
         return Vec::new();
     }
 
-    // every file under `src/`, or the one source of an engine that hands over no others
-    let sources: Vec<(String, &str, &Tree)> = if ctx.all_sources().is_empty() {
-        vec![("src/lib.rs".to_string(), ctx.source(), ctx.tree())]
-    } else {
-        ctx.all_sources()
-            .iter()
-            .map(|f| (f.rel_path.display().to_string(), f.text, f.tree()))
-            .collect()
-    };
-
     let mut out = Vec::new();
-    for (rel_path, source, tree) in sources {
+    for (rel_path, source, tree) in sources(ctx) {
         let code = mockspace_extra_mask::masked(&without_const_generic_parameter_types(source, tree));
         let mut start = 0;
         for (at, line) in code.split_inclusive('\n').enumerate() {
-            if let Some(message) = refused(line.trim_end_matches(['\r', '\n']), &code[start ..]) {
+            let place = Line {
+                code: line.trim_end_matches(['\r', '\n']),
+                start,
+                file: &code,
+                tree,
+            };
+            if let Some(message) = refused(place) {
                 out.push(err_in_file(ctx, &rel_path, at + 1, lint, message));
             }
             start += line.len();
         }
     }
     out
+}
+
+/// One line of a file's code, and where it stands in the file.
+#[derive(Clone, Copy)]
+pub(crate) struct Line<'a> {
+    pub code:  &'a str,
+    /// The offset the line starts at, in `file` and in `tree` alike.
+    pub start: usize,
+    /// The file's code whole, masked, so an offset reads the same in it as in the source.
+    pub file:  &'a str,
+    pub tree:  &'a Tree,
+}
+
+/// Every file under `src/` with its path, its text and its tree, or the one source of an engine that
+/// hands over no others.
+fn sources<'a>(ctx: &LintContext<'a>) -> Vec<(String, &'a str, &'a Tree)> {
+    if ctx.all_sources().is_empty() {
+        return vec![("src/lib.rs".to_string(), ctx.source(), ctx.tree())];
+    }
+    ctx.all_sources()
+        .iter()
+        .map(|f| (f.rel_path.display().to_string(), f.text, f.tree()))
+        .collect()
 }
