@@ -45,7 +45,7 @@ pub(super) fn configured(field: &str) -> NoSupersededCitation {
     lint
 }
 
-fn run_with(
+pub(super) fn run_with(
     lint: &NoSupersededCitation,
     reg: &RegistryView,
     root: &Path,

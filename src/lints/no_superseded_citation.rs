@@ -403,6 +403,8 @@ fn says_superseded(lines: &[&str], line: usize, at: usize, len: usize, per_line:
 }
 
 #[cfg(test)]
+mod a_row_under_no_namespace;
+#[cfg(test)]
 mod across_files;
 #[cfg(test)]
 mod tests;

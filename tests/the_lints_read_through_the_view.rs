@@ -19,24 +19,41 @@ fn manifest(dir: &Path) -> toml::Table {
     text.parse().expect("a manifest is toml")
 }
 
-/// The path of every crate `manifest` depends on in `[dependencies]`, relative to the root, with
-/// a `workspace = true` entry read from the root's `[workspace.dependencies]`.
-fn path_dependencies(dir: &Path, root: &toml::Table) -> Vec<PathBuf> {
+/// The dependency tables of a manifest that a lint's own code can build on: the one every target
+/// takes and the one of each `[target.<spec>]`. Dev-dependencies and build-dependencies reach no lint.
+fn dependency_tables(manifest: &toml::Table) -> Vec<&toml::Table> {
+    let of_target = manifest
+        .get("target")
+        .and_then(|t| t.as_table())
+        .into_iter()
+        .flat_map(|targets| targets.values())
+        .filter_map(|t| t.get("dependencies"));
+    manifest
+        .get("dependencies")
+        .into_iter()
+        .chain(of_target)
+        .filter_map(|d| d.as_table())
+        .collect()
+}
+
+/// The path of every crate the manifest in `dir` depends on, on any target, with a
+/// `workspace = true` entry read from the `[workspace.dependencies]` of `root`, whose manifest is
+/// in `root_dir`.
+fn path_dependencies(dir: &Path, root_dir: &Path, root: &toml::Table) -> Vec<PathBuf> {
     let workspace = root
         .get("workspace")
         .and_then(|w| w.get("dependencies"))
         .and_then(|d| d.as_table());
-    let Some(deps) = manifest(dir).get("dependencies").and_then(|d| d.as_table()).cloned() else {
-        return Vec::new();
-    };
-    deps.iter()
+    dependency_tables(&manifest(dir))
+        .into_iter()
+        .flatten()
         .filter_map(|(name, spec)| {
             if let Some(path) = spec.get("path").and_then(|p| p.as_str()) {
                 return Some(dir.join(path));
             }
             let inherited = spec.get("workspace").and_then(|w| w.as_bool()) == Some(true);
             let path = workspace?.get(name)?.get("path")?.as_str()?;
-            inherited.then(|| ROOT.join(path))
+            inherited.then(|| root_dir.join(path))
         })
         .map(|p| p.canonicalize().expect("a path dependency is there"))
         .collect()
@@ -49,12 +66,12 @@ fn guarded() -> Vec<PathBuf> {
     let root = manifest(&root_dir);
     let tools = root_dir.join("crates/tools");
     let mut reached = BTreeSet::new();
-    let mut next = path_dependencies(&root_dir, &root);
+    let mut next = path_dependencies(&root_dir, &root_dir, &root);
     while let Some(dir) = next.pop() {
         if dir == root_dir || dir.starts_with(&tools) || !reached.insert(dir.clone()) {
             continue;
         }
-        next.extend(path_dependencies(&dir, &root));
+        next.extend(path_dependencies(&dir, &root_dir, &root));
     }
     let mut dirs = vec![ROOT.join("src")];
     dirs.extend(
@@ -169,4 +186,24 @@ fn a_crate_only_the_tools_build_on_is_not_where_the_guard_reads() {
     for reached in ["crates/stamp/src", "crates/planning/src", "crates/ticket-model/src"] {
         assert!(dirs.contains(&ROOT.join(reached)), "{reached}: {dirs:?}");
     }
+}
+
+#[test]
+fn a_crate_named_for_one_target_is_reached_as_one_named_for_all() {
+    let ws = tempfile::tempdir().unwrap();
+    let at = ws.path().canonicalize().unwrap();
+    for name in ["lib", "plain", "inherited", "tested"] {
+        std::fs::create_dir(at.join(name)).unwrap();
+    }
+    std::fs::write(at.join("Cargo.toml"), "[workspace.dependencies]\ninherited = { path = \"inherited\" }\n").unwrap();
+    std::fs::write(
+        at.join("lib/Cargo.toml"),
+        "[target.'cfg(unix)'.dependencies]\nplain = { path = \"../plain\" }\ninherited.workspace = true\n\
+         [target.'cfg(unix)'.dev-dependencies]\ntested = { path = \"../tested\" }\n",
+    )
+    .unwrap();
+    let mut reached = path_dependencies(&at.join("lib"), &at, &manifest(&at));
+    reached.sort();
+    // THE CONTROL: what only a test build of that target takes is not reached.
+    assert_eq!(reached, [at.join("inherited"), at.join("plain")]);
 }
