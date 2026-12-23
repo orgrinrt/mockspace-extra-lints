@@ -290,6 +290,9 @@ mockspace::lint_pack! {
 mod tests;
 
 #[cfg(test)]
+mod hand_over_tests;
+
+#[cfg(test)]
 mod repoint_tests;
 
 #[cfg(test)]

@@ -352,3 +352,5 @@ mockspace::lint_pack! {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod subject_tests;
